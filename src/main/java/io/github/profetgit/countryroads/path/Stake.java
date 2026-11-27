@@ -38,7 +38,10 @@ public final class Stake {
     }
 
     private static BlockEntityType<StakeBlockEntity> blockEntity() {
-        //? if >=26.1 {
+        // 26.1.2 and 1.21.11 keep the constructor private (NeoForge/Forge open it, Fabric does not)
+        //? if fabric && >=1.21.11 <26.2 {
+        /*return net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder.create(StakeBlockEntity::new, BLOCK).build();
+        *///?} else if >=1.21.11 {
         return new BlockEntityType<>(StakeBlockEntity::new, Set.of(BLOCK));
         //?} else {
         /*return BlockEntityType.Builder.of(StakeBlockEntity::new, BLOCK).build(null);

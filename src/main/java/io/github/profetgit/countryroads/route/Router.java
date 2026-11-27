@@ -80,59 +80,87 @@ public final class Router {
             best.put(s, 0);
             open.add(new Node(s, 0, heuristic(ai, aj, bi, bj)));
         }
-        int expansions = 0;
-        while (!open.isEmpty()) {
-            Node n = open.poll();
-            if (n.g != best.get(n.state)) continue;
-            int i = si(n.state), j = sj(n.state), h = sh(n.state);
-            if (i == bi && j == bj) return new Result(rebuild(n.state, parent, ai, aj), n.g, expansions);
-            if (++expansions > MAX_EXPANSIONS) {
-                io.github.profetgit.countryroads.CountryRoads.LOG.info("CR-ROUTE-NONE cap expansions=" + expansions + " cells=" + samples.size() + " " + ax + "," + az + " -> " + bx + "," + bz);
-                return null;
-            }
-            TerrainSampler.Sample here = sample(samples, i, j);
-            for (int t = -2; t <= 2; t++) {
-                int nh = (h + t) & 7;
-                int ni = i + DX[nh], nj = j + DZ[nh];
-                if (Math.hypot(ni - ai, nj - aj) + Math.hypot(ni - bi, nj - bj) > limit) continue;
-                TerrainSampler.Sample next = sample(samples, ni, nj);
-                long step;
-                if (trunk.test(cellKey(ni, nj))) {
-                    step = Math.round(((nh & 1) == 1 ? CELL * Math.sqrt(2) : CELL) * 10 * (0.6 + (Math.abs(t) == 0 ? 0 : Math.abs(t) == 1 ? 0.15 : 0.8)));
-                } else {
-                    // the cells either side of the one we move into: a road along a steep flank has to cut into it
-                    int ph = (nh + 2) & 7;
-                    TerrainSampler.Sample left = sample(samples, ni + DX[ph], nj + DZ[ph]), right = sample(samples, ni - DX[ph], nj - DZ[ph]);
-                    step = stepCost(here, next, (nh & 1) == 1, Math.abs(t), left, right, (ph & 1) == 1);
-                    // wide water costs more per cell than a river's width: roads cross where the water is narrow (a
-                    // crossing of a wide river bend made a 90-block viaduct)
-                    if (step > 0 && next.wet() && WIDE_WATER > 0) {
-                        int wet = 0;
-                        for (int q = 0; q < 8; q++) if (sample(samples, ni + DX[q], nj + DZ[q]).wet()) wet++;
-                        step += Math.round(((nh & 1) == 1 ? CELL * Math.sqrt(2) : CELL) * 10 * WIDE_WATER * Math.max(0, wet - WIDE_FREE));
-                    }
+        java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean();
+        prefetch(ai, aj, bi, bj, limit, done::get);
+        try {
+            int expansions = 0;
+            while (!open.isEmpty()) {
+                Node n = open.poll();
+                if (n.g != best.get(n.state)) continue;
+                int i = si(n.state), j = sj(n.state), h = sh(n.state);
+                if (i == bi && j == bj) return new Result(rebuild(n.state, parent, ai, aj), n.g, expansions);
+                if (++expansions > MAX_EXPANSIONS) {
+                    io.github.profetgit.countryroads.CountryRoads.LOG.info("CR-ROUTE-NONE cap expansions=" + expansions + " cells=" + samples.size() + " " + ax + "," + az + " -> " + bx + "," + bz);
+                    return null;
                 }
-                if (step < 0) continue;
-                if (avoid.test(cellKey(ni, nj))) step += AVOID;
-                long g = n.g + step;
-                long ns = state(ni, nj, nh);
-                if (g >= best.get(ns)) continue;
-                best.put(ns, g);
-                parent.put(ns, n.state);
-                open.add(new Node(ns, g, g + heuristic(ni, nj, bi, bj)));
+                TerrainSampler.Sample here = sample(samples, i, j);
+                for (int t = -2; t <= 2; t++) {
+                    int nh = (h + t) & 7;
+                    int ni = i + DX[nh], nj = j + DZ[nh];
+                    if (Math.hypot(ni - ai, nj - aj) + Math.hypot(ni - bi, nj - bj) > limit) continue;
+                    TerrainSampler.Sample next = sample(samples, ni, nj);
+                    long step;
+                    if (trunk.test(cellKey(ni, nj))) {
+                        step = Math.round(((nh & 1) == 1 ? CELL * Math.sqrt(2) : CELL) * 10 * (0.6 + (Math.abs(t) == 0 ? 0 : Math.abs(t) == 1 ? 0.15 : 0.8)));
+                    } else {
+                        // the cells either side of the one we move into: a road along a steep flank has to cut into it
+                        int ph = (nh + 2) & 7;
+                        TerrainSampler.Sample left = sample(samples, ni + DX[ph], nj + DZ[ph]), right = sample(samples, ni - DX[ph], nj - DZ[ph]);
+                        step = stepCost(here, next, (nh & 1) == 1, Math.abs(t), left, right, (ph & 1) == 1);
+                        // wide water costs more per cell than a river's width: roads cross where the water is narrow (a
+                        // crossing of a wide river bend made a 90-block viaduct)
+                        if (step > 0 && next.wet() && WIDE_WATER > 0) {
+                            int wet = 0;
+                            for (int q = 0; q < 8; q++) if (sample(samples, ni + DX[q], nj + DZ[q]).wet()) wet++;
+                            step += Math.round(((nh & 1) == 1 ? CELL * Math.sqrt(2) : CELL) * 10 * WIDE_WATER * Math.max(0, wet - WIDE_FREE));
+                        }
+                    }
+                    if (step < 0) continue;
+                    if (avoid.test(cellKey(ni, nj))) step += AVOID;
+                    long g = n.g + step;
+                    long ns = state(ni, nj, nh);
+                    if (g >= best.get(ns)) continue;
+                    best.put(ns, g);
+                    parent.put(ns, n.state);
+                    open.add(new Node(ns, g, g + heuristic(ni, nj, bi, bj)));
+                }
             }
+            TerrainSampler.Sample gs = sample(samples, bi, bj), ss = sample(samples, ai, aj);
+            io.github.profetgit.countryroads.CountryRoads.LOG.info("CR-ROUTE-NONE blocked expansions=" + expansions + " cells=" + samples.size() + " " + ax + "," + az + " -> " + bx + "," + bz
+                + " start=" + ss + " goal=" + gs + " top=" + (terrain.maxY() - 12));
+            return null;
+        } finally {
+            done.set(true);
         }
-        TerrainSampler.Sample gs = sample(samples, bi, bj), ss = sample(samples, ai, aj);
-        io.github.profetgit.countryroads.CountryRoads.LOG.info("CR-ROUTE-NONE blocked expansions=" + expansions + " cells=" + samples.size() + " " + ax + "," + az + " -> " + bx + "," + bz
-            + " start=" + ss + " goal=" + gs + " top=" + (terrain.maxY() - 12));
-        return null;
+    }
+
+    /** Every cell of the search ellipse, nearest the straight line first: the helpers sample them while the search runs. */
+    private void prefetch(int ai, int aj, int bi, int bj, double limit, java.util.function.BooleanSupplier done) {
+        double cx = (ai + bi) / 2.0, cz = (aj + bj) / 2.0, half = limit / 2 + 1;
+        int r = (int) Math.ceil(half);
+        double dx = bi - ai, dz = bj - aj, len2 = Math.max(1e-9, dx * dx + dz * dz);
+        List<long[]> cells = new ArrayList<>();
+        for (int i = (int) Math.floor(cx - r); i <= cx + r; i++)
+            for (int j = (int) Math.floor(cz - r); j <= cz + r; j++) {
+                if (Math.hypot(i - ai, j - aj) + Math.hypot(i - bi, j - bj) > limit + 2) continue;
+                double t = Math.max(0, Math.min(1, ((i - ai) * dx + (j - aj) * dz) / len2));
+                double ex = ai + t * dx - i, ez = aj + t * dz - j;
+                cells.add(new long[]{Math.round((ex * ex + ez * ez) * 16), i, j});
+            }
+        cells.sort((p, q) -> Long.compare(p[0], q[0]));
+        int[] xs = new int[cells.size()], zs = new int[cells.size()];
+        for (int k = 0; k < xs.length; k++) {
+            xs[k] = (int) cells.get(k)[1] * CELL + CELL / 2;
+            zs[k] = (int) cells.get(k)[2] * CELL + CELL / 2;
+        }
+        terrain.prefetchSparse(xs, zs, done);
     }
 
     private TerrainSampler.Sample sample(Long2ObjectOpenHashMap<TerrainSampler.Sample> cache, int i, int j) {
         long k = ((long) i << 32) ^ (j & 0xffffffffL);
         TerrainSampler.Sample s = cache.get(k);
         if (s == null) {
-            s = terrain.sample(i * CELL + CELL / 2, j * CELL + CELL / 2);
+            s = terrain.sampleSparse(i * CELL + CELL / 2, j * CELL + CELL / 2);
             cache.put(k, s);
         }
         return s;

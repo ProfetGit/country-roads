@@ -1,6 +1,6 @@
 package io.github.profetgit.countryroads.chunkmixin;
 
-//? if >=26.1 {
+//? if >=1.21.11 {
 import io.github.profetgit.countryroads.world.RoadColumns;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;

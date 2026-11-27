@@ -12,7 +12,7 @@ public interface SinglePoolElementAccessor {
     @Accessor("processors")
     Holder<StructureProcessorList> countryroads$processors();
 
-    //? if <26.1 {
+    //? if <1.21.11 {
     /*@Accessor("template")
     com.mojang.datafixers.util.Either<net.minecraft.resources.ResourceLocation, net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate> countryroads$template();
     *///?}

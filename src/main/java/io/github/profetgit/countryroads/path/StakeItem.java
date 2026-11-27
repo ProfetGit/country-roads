@@ -7,7 +7,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
-//? if >=26.1 {
+//? if >=1.21.11 {
 import net.minecraft.world.item.component.TooltipDisplay;
 //?}
 import net.minecraft.world.level.block.Block;
@@ -18,7 +18,7 @@ public final class StakeItem extends BlockItem {
         super(block, properties);
     }
 
-    //? if >=26.1 {
+    //? if >=1.21.11 {
     @Override
     @SuppressWarnings("deprecation")
     public void appendHoverText(ItemStack stack, Item.TooltipContext context, TooltipDisplay display, Consumer<Component> out, TooltipFlag flag) {

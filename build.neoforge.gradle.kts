@@ -52,7 +52,7 @@ tasks.processResources {
     inputs.properties(props)
     filesMatching("META-INF/neoforge.mods.toml") { expand(props) }
     // 26.2: recipe_unlocked takes `recipe`, not `recipes` (src/legacy)
-    if (mc == "26.2") {
+    if (mc == "26.2" || mc == "26.1.2") {
         duplicatesStrategy = DuplicatesStrategy.INCLUDE
         from(rootProject.file("src/legacy/26.2/resources"))
     }
@@ -74,4 +74,10 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+}
+
+// 26.1.2 is older than the 26.2 names the sources use: dev/renames.json + renames-common.json entries for "<26.2"
+if (mc == "26.1.2") {
+    extra["mcVersion"] = mc
+    apply(from = rootProject.file("../../tools/Backport/renames.gradle.kts"))
 }

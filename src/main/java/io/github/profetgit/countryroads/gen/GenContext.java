@@ -51,8 +51,20 @@ public final class GenContext {
         return c == null ? null : c.level;
     }
 
+    /**
+     * Distant Horizons' distant generation (default mode FEATURES) runs the vanilla feature step for every LOD chunk on its
+     * own "DH-" threads (its DhApi.isDhThread() test) and never saves those chunks. Planning roads for them made every LOD
+     * chunk wait for the roads near it, across DH's whole render distance; they get none. The real chunk plans and paints
+     * its roads when it generates. `-Dcountryroads.dhRoads=true` plans them anyway.
+     */
+    static final boolean DH_ROADS = Boolean.getBoolean("countryroads.dhRoads");
+
+    public static boolean distantHorizonsThread() {
+        return Thread.currentThread().getName().startsWith("DH-");
+    }
+
     public static void begin(ServerLevel level, ChunkPos center) {
-        RoadNetwork n = RoadNetwork.get(level);
+        RoadNetwork n = DH_ROADS || !distantHorizonsThread() ? RoadNetwork.get(level) : null;
         if (n == null) {
             CURRENT.remove();
             return;

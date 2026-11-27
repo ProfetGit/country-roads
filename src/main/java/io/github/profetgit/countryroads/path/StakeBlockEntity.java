@@ -3,7 +3,7 @@ package io.github.profetgit.countryroads.path;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-//? if >=26.1 {
+//? if >=1.21.11 {
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 //?}
@@ -16,7 +16,7 @@ public final class StakeBlockEntity extends BlockEntity {
         super(Stake.ENTITY, pos, state);
     }
 
-    //? if >=26.1 {
+    //? if >=1.21.11 {
     @Override
     protected void saveAdditional(ValueOutput out) {
         super.saveAdditional(out);

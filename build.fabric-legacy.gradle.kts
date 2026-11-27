@@ -83,6 +83,11 @@ tasks.processResources {
         filesMatching("data/*/loot_table/**") { path = path.replace("/loot_table/", "/loot_tables/") }
         from(rootProject.file("src/legacy/1.20.1/resources"))
     }
+    if (mc == "1.21.11") {
+        // 1.21.11 (like 26.2): recipe_unlocked takes `recipe`, not `recipes` (src/legacy/26.2)
+        duplicatesStrategy = DuplicatesStrategy.INCLUDE
+        from(rootProject.file("src/legacy/26.2/resources"))
+    }
     if (mc == "1.21.1") {
         // 1.21.1: the stake's recipe/advancement formats and an item model file instead of the items/ definition (src/legacy)
         exclude("assets/*/items/**")

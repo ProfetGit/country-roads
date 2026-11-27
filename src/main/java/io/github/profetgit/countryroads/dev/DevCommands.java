@@ -466,7 +466,12 @@ public final class DevCommands {
             .then(Commands.literal("utfcompare")
                 .then(Commands.argument("count", IntegerArgumentType.integer(1, 5000)).executes(DevCommands::utfCompare)))
             .then(Commands.literal("sample")
-                .then(Commands.argument("count", IntegerArgumentType.integer(1, 100000)).executes(DevCommands::sample))));
+                .then(Commands.argument("count", IntegerArgumentType.integer(1, 100000)).executes(DevCommands::sample)
+                    .then(Commands.literal("line").executes(DevCommands::sampleLine))))
+            .then(Commands.literal("samplebench")
+                .then(Commands.argument("count", IntegerArgumentType.integer(1, 100000)).executes(DevCommands::sampleBench)))
+            .then(Commands.literal("samplecheck")
+                .then(Commands.argument("count", IntegerArgumentType.integer(1, 100000)).executes(DevCommands::sampleCheck))));
     }
 
     private static int villages(CommandContext<CommandSourceStack> c) {
@@ -561,6 +566,83 @@ public final class DevCommands {
         }
         String line = String.format("CR-UTFCOMPARE n=%d fastUs=%.1f slowUs=%.1f groundDiffMean=%.2f max=%d within1=%d within3=%d wetAgree=%d waterEqual=%d",
             n, fastNs / 1000.0 / n, slowNs / 1000.0 / n, sumDiff / (double) n, worst, within1, within3, wetAgree, waterAgree);
+        CountryRoads.LOG.info(line);
+        c.getSource().sendSuccess(() -> Component.literal(line), false);
+        return 1;
+    }
+
+    /** `sample <n> line`: n consecutive columns east of the position, the way a road plan samples (CR-SAMPLELINE). */
+    private static int sampleLine(CommandContext<CommandSourceStack> c) {
+        ServerLevel level = c.getSource().getLevel();
+        int n = IntegerArgumentType.getInteger(c, "count");
+        BlockPos at = BlockPos.containing(c.getSource().getPosition());
+        TerrainSampler sampler = new TerrainSampler(level);
+        long sum = 0, t0 = System.nanoTime();
+        for (int i = 0; i < n; i++) sum += sampler.sample(at.getX() + i, at.getZ()).ground();
+        double us = (System.nanoTime() - t0) / 1000.0 / n;
+        String line = String.format("CR-SAMPLELINE n=%d usPerColumn=%.1f meanY=%.1f", n, us, sum / (double) n);
+        CountryRoads.LOG.info(line);
+        c.getSource().sendSuccess(() -> Component.literal(line), false);
+        return 1;
+    }
+
+    /** `samplebench <n>`: n far-apart single columns each way, interleaved in one JVM: vanilla getBaseColumn, our slow wrap, our fast wrap (CR-SAMPLEBENCH). */
+    private static int sampleBench(CommandContext<CommandSourceStack> c) {
+        ServerLevel level = c.getSource().getLevel();
+        int n = IntegerArgumentType.getInteger(c, "count");
+        BlockPos at = BlockPos.containing(c.getSource().getPosition());
+        RandomSource rnd = RandomSource.create(17);
+        long[] ns = new long[3];
+        int mismatches = 0;
+        boolean was = io.github.profetgit.countryroads.world.BatchColumns.FAST_WRAP;
+        try {
+            for (int i = 0; i < n; i++) {
+                for (int m = 0; m < 3; m++) {
+                    int x = at.getX() + (rnd.nextInt(2001) - 1000) * 16 + 8, z = at.getZ() + (rnd.nextInt(2001) - 1000) * 16 + 8;
+                    TerrainSampler sampler = new TerrainSampler(level);
+                    long t0 = System.nanoTime();
+                    TerrainSampler.Sample s;
+                    if (m == 0) s = sampler.sampleColumn(x, z);
+                    else {
+                        io.github.profetgit.countryroads.world.BatchColumns.FAST_WRAP = m == 2;
+                        s = sampler.sampleSparse(x, z);
+                    }
+                    ns[m] += System.nanoTime() - t0;
+                    if (m > 0 && !s.equals(sampler.sampleColumn(x, z))) mismatches++;
+                }
+            }
+        } finally {
+            io.github.profetgit.countryroads.world.BatchColumns.FAST_WRAP = was;
+        }
+        String line = String.format("CR-SAMPLEBENCH n=%d usVanilla=%.0f usSlowWrap=%.0f usFastWrap=%.0f mismatches=%d", n, ns[0] / 1e3 / n, ns[1] / 1e3 / n, ns[2] / 1e3 / n, mismatches);
+        CountryRoads.LOG.info(line);
+        c.getSource().sendSuccess(() -> Component.literal(line), false);
+        return mismatches;
+    }
+
+    /** `samplecheck <n>`: n columns around the position, batch sampler against the single-column one (CR-SAMPLECHECK). */
+    private static int sampleCheck(CommandContext<CommandSourceStack> c) {
+        ServerLevel level = c.getSource().getLevel();
+        int n = IntegerArgumentType.getInteger(c, "count");
+        BlockPos at = BlockPos.containing(c.getSource().getPosition());
+        TerrainSampler sampler = new TerrainSampler(level);
+        RandomSource rnd = RandomSource.create(11);
+        int mismatches = 0;
+        StringBuilder examples = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            int x = at.getX() + rnd.nextInt(129) - 64, z = at.getZ() + rnd.nextInt(129) - 64;
+            var a = sampler.sample(x, z);
+            var b = sampler.sampleColumn(x, z);
+            if (!a.equals(b) && mismatches++ < 8) examples.append(String.format("[%d,%d batch=%s column=%s]", x, z, a, b));
+        }
+        for (int i = 0; i < n / 4; i++) {
+            int x = at.getX() + (rnd.nextInt(129) - 64) * 16 + 8, z = at.getZ() + (rnd.nextInt(129) - 64) * 16 + 8;
+            var a = sampler.sampleSparse(x, z);
+            var b = sampler.sampleColumn(x, z);
+            if (!a.equals(b) && mismatches++ < 8) examples.append(String.format("[%d,%d single=%s column=%s]", x, z, a, b));
+        }
+        String line = mismatches == 0 ? String.format("CR-SAMPLECHECK PASS n=%d", n)
+            : String.format("CR-SAMPLECHECK FAIL mismatches=%d examples=[%s]", mismatches, examples);
         CountryRoads.LOG.info(line);
         c.getSource().sendSuccess(() -> Component.literal(line), false);
         return 1;

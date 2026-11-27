@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-beta.8
+
+- Now available for Minecraft 26.1.2 and 1.21.11 on Fabric, Quilt, NeoForge and Forge. Roads generate the same as on the other versions.
+- Faster world loading with big terrain mods such as Terralith and Tectonic. On 1.20.1 with Terralith, Tectonic and eight other worldgen mods, a new world opened in 299 s instead of 919 s, and roads near a far-off spot were ready about 3 times sooner. Country Roads now reads terrain a whole chunk at a time where a road needs many columns, reads a single column about 40% faster (on versions before 26.2), works out a route's search area on spare cores ahead of the search, plans the layouts of several villages at once instead of one after another, and reuses the terrain it already read when it checks where villages stand, and checks where villages generate on several cores at once. Roads in every world generate exactly as before.
+- Distant Horizons: the far-away chunks Distant Horizons generates for its distant terrain (its default "features" mode, on its own threads) no longer plan or wait for roads. Those chunks are only drawn as distant terrain and never saved; the real chunk gets its roads when you get close enough for it to generate.
+
 ## 1.0.0-beta.7
 
 - Big modpacks no longer stall a world while it loads: a village standing over open ocean (an airship village, say) gets no road planned to it, instead of every nearby village spending seconds searching for a route that cannot exist. Roads in every world generate exactly as before.

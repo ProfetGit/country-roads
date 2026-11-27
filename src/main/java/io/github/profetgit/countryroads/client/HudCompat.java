@@ -36,7 +36,7 @@ final class HudCompat {
 
     /** Draws the (u, v, regionW, regionH) part of a 16 x 16 texture into the (x, y, w, h) box, tinted white with the alpha. */
     static void blit(GuiGraphicsExtractor g, Identifier t, int x, int y, int w, int h, int u, int v, int regionW, int regionH, float alpha) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, t, x, y, u, v, w, h, regionW, regionH, 16, 16, color(alpha, 0xFFFFFF));
         //?} else {
         /*com.mojang.blaze3d.systems.RenderSystem.enableBlend();
@@ -47,7 +47,7 @@ final class HudCompat {
     }
 
     static void push(GuiGraphicsExtractor g, float x, float y, float scale) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         g.pose().pushMatrix();
         g.pose().translate(x, y);
         g.pose().scale(scale, scale);
@@ -59,7 +59,7 @@ final class HudCompat {
     }
 
     static void pop(GuiGraphicsExtractor g) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         g.pose().popMatrix();
         //?} else {
         /*g.pose().popPose();
@@ -69,7 +69,9 @@ final class HudCompat {
     static boolean mouseBound(KeyMapping m, int button) {
         //? if >=26.1 {
         return m.matches(com.mojang.blaze3d.platform.InputConstants.Type.MOUSE.getOrCreate(button));
-        //?} else {
+        //?} else if >=1.21.11 {
+        /*return m.matchesMouse(new net.minecraft.client.input.MouseButtonEvent(0, 0, new net.minecraft.client.input.MouseButtonInfo(button, 0)));
+        *///?} else {
         /*return m.matchesMouse(button);
         *///?}
     }

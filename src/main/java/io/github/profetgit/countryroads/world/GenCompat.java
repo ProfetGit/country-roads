@@ -65,7 +65,7 @@ public final class GenCompat {
         //? if >=26.3 {
         return holder.value().generate(holder, level.dimension(), level.registryAccess(), generator, generator.getBiomeSource(),
             sampler, rs, templates(level), seed, chunk.getPos(), 0, chunk, valid);
-        //?} else if >=26.1 {
+        //?} else if >=1.21.11 {
         /*return holder.value().generate(holder, level.dimension(), level.registryAccess(), generator, generator.getBiomeSource(),
             rs, templates(level), seed, chunk.getPos(), 0, chunk, valid);
         *///?} else {
@@ -77,7 +77,7 @@ public final class GenCompat {
     /** The structure template a single pool element places, or null. */
     public static net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate template(StructureTemplateManager templates,
                                                                                                         net.minecraft.world.level.levelgen.structure.pools.SinglePoolElement single) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         return templates.get(single.getTemplateLocation()).orElse(null);
         //?} else {
         /*return ((io.github.profetgit.countryroads.mixin.SinglePoolElementAccessor) single).countryroads$template()

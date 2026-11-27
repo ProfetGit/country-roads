@@ -109,9 +109,17 @@ public final class VillageOracle {
         return sets.stream().map(s -> s.unwrapKey().map(k -> k.identifier().toString()).orElse("?")).toList();
     }
 
+    /** Village placement checks of one find() run here in parallel (each is a pure function of seed and chunk); they never wait on a plan. */
+    private static final java.util.concurrent.ExecutorService SCAN = java.util.concurrent.Executors.newFixedThreadPool(
+        Integer.getInteger("countryroads.scanThreads", Math.max(1, Runtime.getRuntime().availableProcessors() / 2)), r -> {
+            Thread t = new Thread(r, "CountryRoads-scan");
+            t.setDaemon(true);
+            return t;
+        });
+
     /** Villages whose start chunk lies in [minCx..maxCx] x [minCz..maxCz], sorted by chunk. */
     public List<Village> find(int minCx, int minCz, int maxCx, int maxCz) {
-        List<Village> out = new ArrayList<>();
+        List<int[]> candidates = new ArrayList<>();
         for (int i = 0; i < sets.size(); i++) {
             StructurePlacement placement = sets.get(i).value().placement();
             if (placement instanceof RandomSpreadStructurePlacement spread) {
@@ -120,15 +128,29 @@ public final class VillageOracle {
                     for (int gz = Math.floorDiv(minCz, sp); gz <= Math.floorDiv(maxCz, sp); gz++) {
                         ChunkPos c = spread.getPotentialStructureChunk(state.getLevelSeed(), gx * sp, gz * sp);
                         if (c.x() < minCx || c.x() > maxCx || c.z() < minCz || c.z() > maxCz) continue;
-                        at(i, c).ifPresent(out::add);
+                        candidates.add(new int[]{i, c.x(), c.z()});
                     }
                 }
             } else {
                 for (int cx = minCx; cx <= maxCx; cx++)
                     for (int cz = minCz; cz <= maxCz; cz++)
-                        at(i, new ChunkPos(cx, cz)).ifPresent(out::add);
+                        if (placement.isStructureChunk(state, cx, cz)) candidates.add(new int[]{i, cx, cz});
             }
         }
+        List<java.util.concurrent.CompletableFuture<?>> jobs = new ArrayList<>();
+        int[] local = null;
+        for (int[] k : candidates) {
+            if (memo[k[0]].containsKey(ChunkPos.pack(k[1], k[2]))) continue;
+            if (local == null) {
+                local = k;
+                continue;
+            }
+            jobs.add(java.util.concurrent.CompletableFuture.runAsync(() -> at(k[0], new ChunkPos(k[1], k[2])), SCAN));
+        }
+        if (local != null) at(local[0], new ChunkPos(local[1], local[2]));
+        for (var j : jobs) j.join();
+        List<Village> out = new ArrayList<>();
+        for (int[] k : candidates) at(k[0], new ChunkPos(k[1], k[2])).ifPresent(out::add);
         out.sort(Comparator.comparingInt((Village v) -> v.chunk().x()).thenComparingInt(v -> v.chunk().z()));
         return out;
     }
@@ -140,13 +162,16 @@ public final class VillageOracle {
      * threads take turns, and a ConcurrentModificationException from a vanilla worldgen thread racing us is retried.
      */
     public static final Object JIGSAW = new Object();
+    /** Set by StructurePaletteMixin: palette caches are concurrent, so planners need not take turns (under Terralith + Tectonic one village took ~20 s inside the lock while every other planner waited). */
+    public static volatile boolean concurrentPalettes;
 
     public static <T> T jigsaw(java.util.function.Supplier<T> work) {
         RuntimeException last = null;
         for (int attempt = 0; attempt < 4; attempt++) {
             try {
+                if (concurrentPalettes) return FastHeights.with(work);
                 synchronized (JIGSAW) {
-                    return work.get();
+                    return FastHeights.with(work);
                 }
             } catch (java.util.ConcurrentModificationException e) {
                 last = e;
@@ -239,7 +264,7 @@ public final class VillageOracle {
     private Optional<Village> tryGenerate(StructureSet.StructureSelectionEntry entry, ChunkPos c) {
         Structure structure = entry.structure().value();
         var ctx = GenCompat.context(level, generator, sampler.get(), randomState, state.getLevelSeed(), c, structure.biomes()::contains);
-        var stub = structure.findValidGenerationPoint(ctx);
+        var stub = FastHeights.with(() -> structure.findValidGenerationPoint(ctx));
         if (stub.isEmpty()) return null;
         if (!isVillage(entry.structure(), extraIds)) return Optional.empty();
         Identifier id = entry.structure().unwrapKey().map(k -> k.identifier()).orElse(Identifier.withDefaultNamespace("unknown"));

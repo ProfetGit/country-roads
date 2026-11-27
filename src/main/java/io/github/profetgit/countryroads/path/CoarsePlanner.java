@@ -102,7 +102,7 @@ final class CoarsePlanner {
         long k = ChunkPos.pack(i, j);
         TerrainSampler.Sample s = lattice.get(k);
         if (s == null) {
-            s = sampler.sample(i * 16 + 8, j * 16 + 8);
+            s = sampler.sampleSparse(i * 16 + 8, j * 16 + 8);
             lattice.put(k, s);
             samples++;
         }

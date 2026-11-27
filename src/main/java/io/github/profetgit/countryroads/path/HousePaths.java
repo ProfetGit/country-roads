@@ -121,7 +121,7 @@ public final class HousePaths {
     static final int DEBOUNCE_TICKS = 20;
     /** Dust colours of the legs of a path with waypoints (door to the first stake, then on). */
     private static DustParticleOptions dust(int rgb, float scale) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         return new DustParticleOptions(rgb, scale);
         //?} else {
         /*return new DustParticleOptions(net.minecraft.world.phys.Vec3.fromRGB24(rgb).toVector3f(), scale);
@@ -129,7 +129,7 @@ public final class HousePaths {
     }
 
     private static void preview(ServerLevel level, ServerPlayer player, DustParticleOptions o, double x, double y, double z, int n, double dx, double dy, double dz, double speed) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         level.sendParticles(player, o, true, false, x, y, z, n, dx, dy, dz, speed);
         //?} else {
         /*level.sendParticles(player, o, true, x, y, z, n, dx, dy, dz, speed);

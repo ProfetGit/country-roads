@@ -26,7 +26,7 @@ abstract class ChunkStatusTasksStartsMixin {
         ServerLevel level = context.level();
         if (!level.getServer().getWorldGenSettings().options().generateStructures()) return;
         try {
-            RoadNetwork n = RoadNetwork.get(level);
+            RoadNetwork n = io.github.profetgit.countryroads.gen.GenContext.distantHorizonsThread() ? null : RoadNetwork.get(level);
             if (n == null) return;
             EdgePlan p = n.campAt(chunk.getPos().x(), chunk.getPos().z());
             if (p != null) n.camps.addStart(chunk, p);
@@ -58,7 +58,7 @@ abstract class ChunkStatusTasksStartsMixin {
                                    StructureTemplateManager templates, CallbackInfo ci) {
         if (!(((StructureManagerAccessor) structures).countryroads$level() instanceof ServerLevel level)) return;
         try {
-            RoadNetwork n = RoadNetwork.get(level);
+            RoadNetwork n = io.github.profetgit.countryroads.gen.GenContext.distantHorizonsThread() ? null : RoadNetwork.get(level);
             if (n == null) return;
             EdgePlan p = n.campAt(chunk.getPos().x(), chunk.getPos().z());
             if (p != null) n.camps.addStart(chunk, p);

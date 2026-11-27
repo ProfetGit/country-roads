@@ -10,7 +10,7 @@ public final class NbtCompat {
     private NbtCompat() {}
 
     public static CompoundTag compound(CompoundTag tag, String key) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         return tag.getCompoundOrEmpty(key);
         //?} else {
         /*return tag.getCompound(key);
@@ -18,7 +18,7 @@ public final class NbtCompat {
     }
 
     public static CompoundTag compound(ListTag list, int index) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         return list.getCompoundOrEmpty(index);
         //?} else {
         /*return list.getCompound(index);
@@ -26,7 +26,7 @@ public final class NbtCompat {
     }
 
     public static Optional<CompoundTag> optCompound(CompoundTag tag, String key) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         return tag.getCompound(key);
         //?} else {
         /*return tag.contains(key, 10) ? Optional.of(tag.getCompound(key)) : Optional.empty();
@@ -34,7 +34,7 @@ public final class NbtCompat {
     }
 
     public static ListTag list(CompoundTag tag, String key) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         return tag.getListOrEmpty(key);
         //?} else {
         /*return tag.getList(key, 10);
@@ -42,7 +42,7 @@ public final class NbtCompat {
     }
 
     public static int intOr(CompoundTag tag, String key, int fallback) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         return tag.getIntOr(key, fallback);
         //?} else {
         /*return tag.contains(key, 99) ? tag.getInt(key) : fallback;
@@ -50,7 +50,7 @@ public final class NbtCompat {
     }
 
     public static Optional<String> string(CompoundTag tag, String key) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         return tag.getString(key);
         //?} else {
         /*return tag.contains(key, 8) ? Optional.of(tag.getString(key)) : Optional.empty();
@@ -62,7 +62,7 @@ public final class NbtCompat {
     }
 
     public static long[] longs(CompoundTag tag, String key) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         return tag.getLongArray(key).orElse(new long[0]);
         //?} else {
         /*return tag.getLongArray(key);
@@ -70,7 +70,7 @@ public final class NbtCompat {
     }
 
     public static Set<String> keys(CompoundTag tag) {
-        //? if >=26.1 {
+        //? if >=1.21.11 {
         return tag.keySet();
         //?} else {
         /*return tag.getAllKeys();

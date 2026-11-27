@@ -69,7 +69,7 @@ public final class RoadNetwork {
     private RoadNetwork(ServerLevel level) {
         this.level = level;
         this.oracle = new VillageOracle(level, Set.of());
-        this.terrain = new TerrainSampler(level);
+        this.terrain = TerrainSampler.shared(level);
         this.camps = new Camps(level, terrain);
         this.planner = new Planner(terrain, oracle, camps);
         this.structures = "false".equals(System.getProperty("countryroads.structures")) || io.github.profetgit.countryroads.Config.world().revision < 1 ? null

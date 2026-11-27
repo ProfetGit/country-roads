@@ -49,7 +49,7 @@ public final class PathRecords extends SavedData {
         return SavedDataCompat.of(level, "path_records_", CODEC, PathRecords::new);
     }
 
-    //? if <26.1 {
+    //? if <1.21.11 {
     /*@Override
     public net.minecraft.nbt.CompoundTag save(net.minecraft.nbt.CompoundTag tag, net.minecraft.core.HolderLookup.Provider provider) {
         return SavedDataCompat.save(CODEC, this, tag, provider);
