@@ -40,13 +40,80 @@ public final class RoadNetwork {
     private static final int REGION_SHIFT = 9;
     private static final Map<ServerLevel, RoadNetwork> NETWORKS = new ConcurrentHashMap<>();
     private static final AtomicInteger THREADS = new AtomicInteger();
-    private static final java.util.concurrent.ThreadPoolExecutor POOL = (java.util.concurrent.ThreadPoolExecutor) Executors.newFixedThreadPool(
-        Integer.getInteger("countryroads.planThreads", Math.max(2, Runtime.getRuntime().availableProcessors() / 2)), r -> {
+    public static final int PLAN_THREADS = Integer.getInteger("countryroads.planThreads", Math.max(2, Runtime.getRuntime().availableProcessors() / 2));
+    /**
+     * Planner pool, most urgent work first (first-come let far requests and speculation queue ahead of the chunks
+     * around a player). Lower rank first: {@link #RANK_URGENT} for chunks the server thread waits on, then the ticket
+     * level of a gated chunk (vanilla's own order) or the chunk distance to the nearest player, {@link #RANK_NONE}
+     * without either, {@link #RANK_PREFETCH} and up for planning ahead. -Dcountryroads.fifo=true = first-come.
+     */
+    private static final java.util.concurrent.ThreadPoolExecutor POOL = new java.util.concurrent.ThreadPoolExecutor(PLAN_THREADS, PLAN_THREADS,
+        0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+        Boolean.getBoolean("countryroads.fifo") ? new java.util.concurrent.LinkedBlockingQueue<>()
+            : new java.util.concurrent.PriorityBlockingQueue<Runnable>(64, (a, b) -> {
+                int c = Long.compare(Ranked.rank(a), Ranked.rank(b));
+                return c != 0 ? c : Long.compare(Ranked.seq(a), Ranked.seq(b));
+            }), r -> {
             Thread t = new Thread(r, "CountryRoads-planner-" + THREADS.incrementAndGet());
             t.setDaemon(true);
             t.setPriority(Thread.NORM_PRIORITY - 1);
             return t;
         });
+    static final long RANK_NONE = 100_000, RANK_PREFETCH = 1_000_000;
+    private static final AtomicLong SEQ = new AtomicLong();
+    /** Rank of the request this thread is making (plan() and the dependencies it pulls in inherit it). */
+    private static final ThreadLocal<long[]> ASKING = ThreadLocal.withInitial(() -> new long[]{RANK_NONE});
+
+    private record Ranked(long rank, long seq, Runnable task) implements Runnable {
+        public void run() {
+            task.run();
+        }
+        static long rank(Runnable r) { return r instanceof Ranked k ? k.rank : RANK_NONE; }
+        static long seq(Runnable r) { return r instanceof Ranked k ? k.seq : 0; }
+    }
+
+    /**
+     * Readiness lookups of the chunk gates (which roads can come near a chunk, then asking for their plans): quick
+     * after a region's first lookup, so they get their own threads instead of queueing among the plans they ask for.
+     */
+    private static final java.util.concurrent.ThreadPoolExecutor GATES = new java.util.concurrent.ThreadPoolExecutor(
+        Integer.getInteger("countryroads.gateThreads", 2), Integer.getInteger("countryroads.gateThreads", 2), 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+        new java.util.concurrent.PriorityBlockingQueue<Runnable>(64, (a, b) -> {
+            int c = Long.compare(Ranked.rank(a), Ranked.rank(b));
+            return c != 0 ? c : Long.compare(Ranked.seq(a), Ranked.seq(b));
+        }), r -> {
+            Thread t = new Thread(r, "CountryRoads-gate-" + THREADS.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        });
+
+    private static void gate(long rank, Runnable r) {
+        GATES.execute(new Ranked(rank, SEQ.incrementAndGet(), r));
+    }
+
+    private static void submit(long rank, Runnable r) {
+        POOL.execute(new Ranked(rank, SEQ.incrementAndGet(), r));
+    }
+
+    /** Plans waiting in the pool (their dependencies done): a more urgent request queues them again at its rank. */
+    private final ConcurrentHashMap<Edge, Runnable> queuedWork = new ConcurrentHashMap<>();
+
+    /** Most urgent rank any request gave the edge so far. */
+    private final ConcurrentHashMap<Edge, Long> ranks = new ConcurrentHashMap<>();
+
+    private java.util.concurrent.Executor rankedBy(Edge e) {
+        return r -> submit(ranks.getOrDefault(e, RANK_NONE), r);
+    }
+
+    /** Overworld player chunk positions, refreshed every server tick ({@link Prefetch}). */
+    static volatile long[] players = new long[0];
+
+    /** Chessboard chunk distance from the nearest player (RANK_NONE without players). */
+    static long rankFor(int cx, int cz) {
+        long best = RANK_NONE;
+        for (long p : players) best = Math.min(best, Math.max(Math.abs(ChunkPos.getX(p) - cx), Math.abs(ChunkPos.getZ(p) - cz)));
+        return best;
+    }
     private final java.util.Set<Long> warmed = ConcurrentHashMap.newKeySet();
 
     public final ServerLevel level;
@@ -89,9 +156,12 @@ public final class RoadNetwork {
         return out;
     }
 
+    /** Dev: no roads at all (a control for timing tests). */
+    private static final boolean OFF = Boolean.getBoolean("countryroads.off");
+
     /** null outside the overworld or when the world has no villages. */
     public static RoadNetwork get(ServerLevel level) {
-        if (level.dimension() != Level.OVERWORLD) return null;
+        if (OFF || level.dimension() != Level.OVERWORLD) return null;
         RoadNetwork n = NETWORKS.computeIfAbsent(level, RoadNetwork::new);
         return n.oracle.setCount() == 0 ? null : n;
     }
@@ -252,7 +322,7 @@ public final class RoadNetwork {
         CompletableFuture<Edge> mine = new CompletableFuture<>();
         CompletableFuture<Edge> prev = fallbackOf.putIfAbsent(e, mine);
         if (prev != null) return prev;
-        planRaw(e).thenComposeAsync(p -> p != null ? CompletableFuture.completedFuture((Edge) null) : pickFallback(e), POOL).whenComplete((r, err) -> {
+        planRaw(e).thenComposeAsync(p -> p != null ? CompletableFuture.completedFuture((Edge) null) : pickFallback(e), rankedBy(e)).whenComplete((r, err) -> {
             if (err != null) CountryRoads.LOG.error("Fallback for road {} failed", e, err);
             mine.complete(err != null ? null : r);
         });
@@ -352,8 +422,18 @@ public final class RoadNetwork {
     }
 
     private CompletableFuture<EdgePlan> planRaw(Edge e) {
+        long asking = ASKING.get()[0];
+        Long had = ranks.get(e);
+        if (had == null || asking < had) ranks.merge(e, asking, Math::min);
         CompletableFuture<EdgePlan> f = plans.get(e);
-        if (f != null) return f;
+        if (f != null) {
+            if (had != null && asking < had) {
+                Runnable queued = queuedWork.get(e);
+                if (queued != null) submit(asking, queued);
+                for (Edge d : trunkDeps(e)) planRaw(d);
+            }
+            return f;
+        }
         List<CompletableFuture<EdgePlan>> deps = new ArrayList<>();
         for (Edge d : trunkDeps(e)) deps.add(planRaw(d));
         CompletableFuture<EdgePlan> mine = new CompletableFuture<>();
@@ -362,7 +442,7 @@ public final class RoadNetwork {
         long asked = System.nanoTime();
         long[] depsDone = new long[1];
         if (TRACE_PLANS) CompletableFuture.allOf(deps.toArray(CompletableFuture[]::new)).whenComplete((v, err) -> depsDone[0] = System.nanoTime());
-        CompletableFuture.allOf(deps.toArray(CompletableFuture[]::new)).whenCompleteAsync((v, err) -> {
+        Runnable work = () -> {
             List<EdgePlan> trunks = new ArrayList<>();
             for (var d : deps) {
                 EdgePlan p = d.getNow(null);
@@ -370,10 +450,21 @@ public final class RoadNetwork {
             }
             long began = TRACE_PLANS ? System.nanoTime() : 0;
             mine.complete(planWithRetries(e, trunks));
-            if (TRACE_PLANS) CountryRoads.LOG.info("CR-PLANTIME {} -> {} len={} deps={} queuedMs={} depWaitMs={} runMs={} at={}", e.a().pos().toShortString(), e.b().pos().toShortString(),
-                (int) e.length(), deps.size(), (began - Math.max(asked, depsDone[0])) / 1_000_000, (Math.max(asked, depsDone[0]) - asked) / 1_000_000,
+            if (TRACE_PLANS) CountryRoads.LOG.info("CR-PLANTIME {} -> {} len={} deps={} rank={}/{} queuedMs={} depWaitMs={} runMs={} at={}", e.a().pos().toShortString(), e.b().pos().toShortString(),
+                (int) e.length(), deps.size(), asking, ranks.get(e), (began - Math.max(asked, depsDone[0])) / 1_000_000, (Math.max(asked, depsDone[0]) - asked) / 1_000_000,
                 (System.nanoTime() - began) / 1_000_000, (System.nanoTime() - TRACE_T0) / 1_000_000);
-        }, POOL);
+        };
+        CompletableFuture.allOf(deps.toArray(CompletableFuture[]::new)).whenComplete((v, err) -> {
+            // queued once per rank it is asked at; whichever copy the pool reaches first runs it
+            java.util.concurrent.atomic.AtomicBoolean claimed = new java.util.concurrent.atomic.AtomicBoolean();
+            Runnable once = () -> {
+                if (!claimed.compareAndSet(false, true)) return;
+                queuedWork.remove(e);
+                work.run();
+            };
+            queuedWork.put(e, once);
+            submit(ranks.getOrDefault(e, RANK_NONE), once);
+        });
         return mine;
     }
 
@@ -469,9 +560,18 @@ public final class RoadNetwork {
         }
         if (bestD == Double.MAX_VALUE || !warmed.add(best)) return;
         int rx = ChunkPos.getX(best), rz = ChunkPos.getZ(best);
-        POOL.execute(() -> {
+        long rank = RANK_PREFETCH + (long) (bestD / 16);
+        submit(rank, () -> {
             try {
-                for (Edge e : edgesInRegion(rx, rz)) plan(e);
+                if (RegionFiles.full(level, rx, rz)) return;
+                long[] asking = ASKING.get();
+                long was = asking[0];
+                asking[0] = rank;
+                try {
+                    for (Edge e : edgesInRegion(rx, rz)) plan(e);
+                } finally {
+                    asking[0] = was;
+                }
             } catch (Throwable t) {
                 CountryRoads.LOG.warn("Prefetch of region {},{} failed: {}", rx, rz, t.toString());
             }
@@ -482,15 +582,105 @@ public final class RoadNetwork {
     private static final double LOOKAHEAD = 15;
     public static final boolean PREFETCH_ON = !Boolean.getBoolean("countryroads.noPrefetch");
 
+    /** The plan futures of the roads that can come near this chunk, asked for at the chunk's rank (never blocks on a plan). */
+    private List<CompletableFuture<EdgePlan>> pendingNear(int cx, int cz, int margin) {
+        return pendingNear(cx, cz, margin, rankFor(cx, cz));
+    }
+
+    private List<CompletableFuture<EdgePlan>> pendingNear(int cx, int cz, int margin, long rank) {
+        int bx = cx << 4, bz = cz << 4;
+        long[] asking = ASKING.get();
+        long was = asking[0];
+        asking[0] = Math.min(was, rank);
+        try {
+            List<CompletableFuture<EdgePlan>> pending = new ArrayList<>();
+            for (Edge e : edgesInRegion(bx >> REGION_SHIFT, bz >> REGION_SHIFT)) {
+                double d = e.length();
+                double f = Planner.ellipse(d), minor = d / 2 * Math.sqrt(f * f - 1) + margin;
+                if (boxSegmentDistance(bx, bz, bx + 15, bz + 15, e) <= minor) pending.add(plan(e));
+            }
+            return pending;
+        } finally {
+            asking[0] = was;
+        }
+    }
+
+    private static CompletableFuture<Void> allDone(List<? extends CompletableFuture<?>> fs) {
+        return CompletableFuture.allOf(fs.toArray(CompletableFuture[]::new)).handle((v, err) -> null);
+    }
+
+    /**
+     * Completes (never exceptionally) once {@link #mask} of these chunks would no longer block: every plan the masks
+     * read is done. The village and edge lookups that come first run on the planner pool too, so the calling thread is
+     * never held. Chunks that are cached already complete at once.
+     */
+    public CompletableFuture<Void> masksReady(long[] chunks, long rank) {
+        List<CompletableFuture<Void>> all = new ArrayList<>();
+        for (long key : chunks) {
+            if (masks.containsKey(key)) continue;
+            int cx = ChunkPos.getX(key), cz = ChunkPos.getZ(key);
+            CompletableFuture<Void> one = new CompletableFuture<>();
+            gate(rank, () -> {
+                try {
+                    List<CompletableFuture<EdgePlan>> near = pendingNear(cx, cz, 60, rank);
+                    allDone(near).thenCompose(v -> {
+                        boolean fields = false;
+                        for (var f : near) {
+                            EdgePlan p = f.getNow(null);
+                            if (p != null) for (Field fl : p.fields) fields |= fl.nearChunk(cx, cz);
+                        }
+                        return fields ? allDone(pendingNear(cx, cz, 180, rank)) : CompletableFuture.<Void>completedFuture(null);
+                    }).whenComplete((v, err) -> one.complete(null));
+                } catch (Throwable t) {
+                    CountryRoads.LOG.warn("Road readiness for chunk {},{} failed: {}", cx, cz, t.toString());
+                    one.complete(null);
+                }
+            });
+            all.add(one);
+        }
+        return all.isEmpty() ? CompletableFuture.completedFuture(null) : allDone(all);
+    }
+
+    static final long RANK_URGENT = -1;
+    private final ConcurrentHashMap<Long, Long> urgentAt = new ConcurrentHashMap<>();
+
+    /**
+     * Plans the chunks within 2 of this one need, asked for at the most urgent rank (queued ones are queued again at
+     * it). At most once a second per chunk. False when it was asked for within the last second.
+     */
+    boolean urgent(int cx, int cz) {
+        long key = ChunkPos.pack(cx, cz), now = System.nanoTime();
+        Long was = urgentAt.put(key, now);
+        if (was != null && now - was < 1_000_000_000L) return false;
+        if (urgentAt.size() > 4096) urgentAt.clear();
+        gate(RANK_URGENT, () -> {
+            try {
+                for (int dx = -2; dx <= 2; dx++)
+                    for (int dz = -2; dz <= 2; dz++) pendingNear(cx + dx, cz + dz, 80, RANK_URGENT);
+            } catch (Throwable t) {
+                CountryRoads.LOG.warn("Urgent plans for chunk {},{} failed: {}", cx, cz, t.toString());
+            }
+        });
+        return true;
+    }
+
+    /** Completes (never exceptionally) once {@link #campAt} of this chunk would no longer block. */
+    public CompletableFuture<Void> campReady(int cx, int cz, long rank) {
+        if (!camps.available()) return CompletableFuture.completedFuture(null);
+        CompletableFuture<Void> one = new CompletableFuture<>();
+        gate(rank, () -> {
+            try {
+                allDone(pendingNear(cx, cz, 80, rank)).whenComplete((v, err) -> one.complete(null));
+            } catch (Throwable t) {
+                one.complete(null);
+            }
+        });
+        return one;
+    }
+
     /** Plans whose road can come near this chunk (blocks until they are ready). */
     public List<EdgePlan> plansNear(int cx, int cz, int margin) {
-        int bx = cx << 4, bz = cz << 4;
-        List<CompletableFuture<EdgePlan>> pending = new ArrayList<>();
-        for (Edge e : edgesInRegion(bx >> REGION_SHIFT, bz >> REGION_SHIFT)) {
-            double d = e.length();
-            double f = Planner.ellipse(d), minor = d / 2 * Math.sqrt(f * f - 1) + margin;
-            if (boxSegmentDistance(bx, bz, bx + 15, bz + 15, e) <= minor) pending.add(plan(e));
-        }
+        List<CompletableFuture<EdgePlan>> pending = pendingNear(cx, cz, margin);
         List<EdgePlan> out = new ArrayList<>();
         long t0 = System.nanoTime();
         for (var f : pending) {
@@ -519,6 +709,20 @@ public final class RoadNetwork {
         long key = ChunkPos.pack(cx, cz);
         for (EdgePlan p : plansNear(cx, cz, 80)) if (p.campChunk == key) return p;
         return null;
+    }
+
+    /** Every plan whose road can come within margin of this chunk is done (asks for the missing ones; never blocks). */
+    public boolean plansReady(int cx, int cz, int margin) {
+        for (var f : pendingNear(cx, cz, margin)) if (!f.isDone()) return false;
+        return true;
+    }
+
+    /** The chunk's road data when computing it would not wait on a plan, else null (never blocks on a plan). */
+    public ChunkMask maskNow(int cx, int cz) {
+        ChunkMask m = masks.get(ChunkPos.pack(cx, cz));
+        if (m != null) return m;
+        // mask reads plans out to 60 blocks, and out to 180 when a wheat field may reach the chunk
+        return plansReady(cx, cz, 180) ? mask(cx, cz) : null;
     }
 
     /** Road data of a chunk; blocks until the plans touching it are ready. */

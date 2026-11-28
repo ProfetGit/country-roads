@@ -4,6 +4,9 @@
   "package": "io.github.profetgit.countryroads.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "ChunkGateMixin",
+    "ChunkLoadGateMixin",
+    "ChunkWaitMixin",
     "ChunkStatusTasksMixin",
     "ChunkStatusTasksStartsMixin",
     "ConfiguredFeatureMixin",

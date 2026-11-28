@@ -40,17 +40,22 @@ public final class Retrofit {
     });
     private static final Set<Long> PENDING = ConcurrentHashMap.newKeySet();
     public static final java.util.Map<String, Integer> craftedSeen = new java.util.concurrent.ConcurrentHashMap<>();
-    public static long queued, painted, skippedLivedIn, skippedCrafted, plain, streetsPainted;
+    public static long queued, painted, skippedLivedIn, skippedCrafted, plain, streetsPainted, leavesCleared;
     /** Tests only: hold finished jobs until resumed (-Dcountryroads.retrofit.paused=true). */
     public static volatile boolean paused = Boolean.getBoolean("countryroads.retrofit.paused");
 
     private Retrofit() {}
 
     public static void onLoad(ServerLevel level, LevelChunk chunk, boolean generated) {
-        if (generated || RoadColumns.handled(chunk) || !io.github.profetgit.countryroads.Config.get().roadsInOldChunks) return;
+        ChunkPos pos = chunk.getPos();
+        // a chunk the wait cap let generate before its roads were planned is painted like an old one, setting or not
+        boolean deferred = io.github.profetgit.countryroads.plan.RoadGate.deferred(pos);
+        if (generated && !deferred || RoadColumns.handled(chunk) || !deferred && !io.github.profetgit.countryroads.Config.get().roadsInOldChunks) {
+            if (deferred) io.github.profetgit.countryroads.plan.RoadGate.undefer(pos);
+            return;
+        }
         RoadNetwork n = RoadNetwork.get(level);
         if (n == null) return;
-        ChunkPos pos = chunk.getPos();
         if (!PENDING.add(pos.pack())) return;
         queued++;
         CompletableFuture.supplyAsync(() -> new Job(level, pos, n.mask(pos.x(), pos.z()), n.streets(pos.x(), pos.z())), WAITERS)
@@ -62,8 +67,32 @@ public final class Retrofit {
             });
     }
 
+    /** Dev checks wait for this: jobs queued, or a loaded deferred chunk the sweep has not queued yet (server thread). */
     public static boolean busy() {
-        return !paused && !PENDING.isEmpty();
+        if (paused) return false;
+        if (!PENDING.isEmpty()) return true;
+        var server = io.github.profetgit.countryroads.CountryRoads.server();
+        if (server == null) return false;
+        for (long k : io.github.profetgit.countryroads.plan.RoadGate.deferredChunks())
+            if (server.overworld().getChunkSource().getChunkNow(ChunkPos.getX(k), ChunkPos.getZ(k)) != null) return true;
+        return false;
+    }
+
+    /**
+     * Every 2 s: a deferred chunk (the wait cap let it generate before its roads were planned) that is loaded but not
+     * queued is queued, whatever happened to its load event (it can come before the chunk is marked, or the chunk can
+     * unload before its plans are ready and be back since).
+     */
+    public static void sweep(net.minecraft.server.MinecraftServer server) {
+        if (paused || server.getTickCount() % 40 != 0) return;
+        long[] keys = io.github.profetgit.countryroads.plan.RoadGate.deferredChunks();
+        if (keys.length == 0) return;
+        ServerLevel level = server.overworld();
+        for (long k : keys) {
+            if (PENDING.contains(k)) continue;
+            LevelChunk c = level.getChunkSource().getChunkNow(ChunkPos.getX(k), ChunkPos.getZ(k));
+            if (c != null) onLoad(level, c, false);
+        }
     }
 
     public static void tick() {
@@ -82,7 +111,9 @@ public final class Retrofit {
 
     private static void apply(Job j) {
         LevelChunk chunk = j.level.getChunkSource().getChunkNow(j.pos.x(), j.pos.z());
-        if (chunk == null || RoadColumns.handled(chunk)) return;
+        if (chunk == null) return;
+        io.github.profetgit.countryroads.plan.RoadGate.undefer(j.pos);
+        if (RoadColumns.handled(chunk)) return;
         RoadColumns cols = RoadColumns.empty();
         boolean lived = livedIn(j.level, j.pos);
         if (!j.mask.any()) plain++;
@@ -92,11 +123,23 @@ public final class Retrofit {
             else {
                 RoadPainter.paint(Canvas.live(j.level, chunk), j.mask, cols);
                 painted++;
+                leavesCleared += io.github.profetgit.countryroads.paint.TreeClear.orphanLeaves(j.level, j.pos.x(), j.pos.z(), lowestShaped(j.mask, chunk));
             }
         }
         if (!lived && !j.streets.isEmpty()) streetsPainted += io.github.profetgit.countryroads.paint.StreetPainter.paint(Canvas.live(j.level, chunk), j.streets, j.pos.x(), j.pos.z(), cols);
         RoadColumns.store(chunk, cols);
         chunk.markUnsaved();
+    }
+
+    /** A little under the lowest ground the painter can have shaped in this chunk. */
+    private static int lowestShaped(ChunkMask m, LevelChunk chunk) {
+        double low = Double.MAX_VALUE;
+        for (int i = 0; i < 256; i++)
+            if (m.in[i] >= -io.github.profetgit.countryroads.paint.RoadPainter.CUT_REACH - 0.5f) {
+                double s = m.surface(i);
+                if (Double.isFinite(s)) low = Math.min(low, s);
+            }
+        return low == Double.MAX_VALUE ? chunk.getMinY() : Math.max(chunk.getMinY(), (int) Math.floor(low) - 4);
     }
 
     /** This chunk or a loaded neighbour has had players around for a while. */

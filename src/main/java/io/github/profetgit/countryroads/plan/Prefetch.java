@@ -16,8 +16,19 @@ public final class Prefetch {
     private Prefetch() {}
 
     public static void tick(MinecraftServer server) {
-        if (!RoadNetwork.PREFETCH_ON || server.getTickCount() % 10 != 0) return;
         ServerLevel level = server.overworld();
+        List<ServerPlayer> ps = level.players();
+        long[] at = new long[ps.size() + EXTRA.size()];
+        int k = 0;
+        for (ServerPlayer p : ps) at[k++] = net.minecraft.world.level.ChunkPos.pack((int) Math.floor(p.getX()) >> 4, (int) Math.floor(p.getZ()) >> 4);
+        for (double[] v : EXTRA) if (k < at.length) at[k++] = net.minecraft.world.level.ChunkPos.pack((int) Math.floor(v[0]) >> 4, (int) Math.floor(v[1]) >> 4);
+        if (k < at.length) at = java.util.Arrays.copyOf(at, k);
+        RoadNetwork.players = at;
+        if (server.getTickCount() % 6000 == 0) java.util.concurrent.CompletableFuture.runAsync(() -> {
+            io.github.profetgit.countryroads.world.TerrainSampler.flushAll();
+            RoadGate.save();
+        });
+        if (!RoadNetwork.PREFETCH_ON || server.getTickCount() % 10 != 0) return;
         RoadNetwork n = RoadNetwork.get(level);
         if (n == null) return;
         List<double[]> viewers = new ArrayList<>(EXTRA);

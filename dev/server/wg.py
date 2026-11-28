@@ -79,6 +79,8 @@ def main() -> int:
         shutil.copy(j, work / "mods")
     cmd = ms.command(a.mc, a.loader, work)
     cmd = [c.replace("-Xmx2G", f"-Xmx{a.xmx}") for c in cmd]
+    if (work / "user_jvm_args.txt").exists():  # Forge/NeoForge 1.x read the heap from this file, after the command line's
+        (work / "user_jvm_args.txt").write_text(f"-Xmx{a.xmx}\n" + "".join(j + "\n" for j in a.jvm))
     cmd = cmd[:1] + a.jvm + cmd[1:]
     log = work / "server.log"
     ok = True

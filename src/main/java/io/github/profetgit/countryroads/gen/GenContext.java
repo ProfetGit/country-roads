@@ -63,20 +63,33 @@ public final class GenContext {
         return Thread.currentThread().getName().startsWith("DH-");
     }
 
+    /**
+     * This chunk gets no roads now and is left unmarked, so it gets them when it next loads (Retrofit): a Distant
+     * Horizons LOD chunk, or a chunk still generating while the server stops (shutdown must not wait on road plans).
+     */
+    public static boolean skipRoads() {
+        return !DH_ROADS && distantHorizonsThread() || io.github.profetgit.countryroads.plan.RoadGate.stopping;
+    }
+
     public static void begin(ServerLevel level, ChunkPos center) {
-        RoadNetwork n = DH_ROADS || !distantHorizonsThread() ? RoadNetwork.get(level) : null;
+        RoadNetwork n = !skipRoads() ? RoadNetwork.get(level) : null;
         if (n == null) {
             CURRENT.remove();
             return;
         }
         GenContext c = new GenContext(n, level);
         boolean any = false;
+        // a chunk the wait cap let through waits on no plan: the masks that are ready guard its features' writes into
+        // painted neighbours, and when its own is ready too it paints as usual, else Retrofit paints it later
+        boolean deferred = io.github.profetgit.countryroads.plan.RoadGate.deferred(center);
         for (int dx = -1; dx <= 1; dx++)
             for (int dz = -1; dz <= 1; dz++) {
-                ChunkMask m = n.mask(center.x() + dx, center.z() + dz);
+                ChunkMask m = deferred ? n.maskNow(center.x() + dx, center.z() + dz) : n.mask(center.x() + dx, center.z() + dz);
+                if (m == null) continue;
                 c.masks.put(ChunkPos.pack(center.x() + dx, center.z() + dz), m);
                 any |= m.any();
             }
+        if (deferred && c.masks.containsKey(ChunkPos.pack(center.x(), center.z()))) io.github.profetgit.countryroads.plan.RoadGate.undefer(center);
         if (any) CURRENT.set(c);
         else CURRENT.remove();
     }

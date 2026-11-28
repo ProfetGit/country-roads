@@ -39,7 +39,7 @@ abstract class ChunkStatusTasksMixin {
             var network = io.github.profetgit.countryroads.plan.RoadNetwork.get(context.level());
             if (m != null) RoadPainter.paint(chunk, m, network == null ? java.util.List.of() : network.streets(chunk.getPos().x(), chunk.getPos().z()),
                 (x, z) -> countryroads$neighbourTop(chunks, x, z), (cx, cz) -> countryroads$painted(chunks, cx, cz));
-            else if (network != null && !GenContext.distantHorizonsThread())
+            else if (network != null && !GenContext.skipRoads() && !io.github.profetgit.countryroads.plan.RoadGate.deferred(chunk.getPos()))
                 io.github.profetgit.countryroads.world.RoadColumns.store(chunk, io.github.profetgit.countryroads.world.RoadColumns.empty());
         } catch (Throwable t) {
             CountryRoads.LOG.error("Road painting failed for chunk {}", chunk.getPos(), t);
@@ -115,7 +115,7 @@ abstract class ChunkStatusTasksMixin {
             var network = io.github.profetgit.countryroads.plan.RoadNetwork.get(level.getLevel());
             if (m != null) RoadPainter.paint(chunk, m, network == null ? java.util.List.of() : network.streets(chunk.getPos().x(), chunk.getPos().z()),
                 (x, z) -> countryroads$neighbourTop((WorldGenRegion) level, x, z), (cx, cz) -> countryroads$painted((WorldGenRegion) level, cx, cz));
-            else if (network != null && !GenContext.distantHorizonsThread())
+            else if (network != null && !GenContext.skipRoads() && !io.github.profetgit.countryroads.plan.RoadGate.deferred(chunk.getPos()))
                 io.github.profetgit.countryroads.world.RoadColumns.store(chunk, io.github.profetgit.countryroads.world.RoadColumns.empty());
         } catch (Throwable t) {
             CountryRoads.LOG.error("Road painting failed for chunk {}", chunk.getPos(), t);

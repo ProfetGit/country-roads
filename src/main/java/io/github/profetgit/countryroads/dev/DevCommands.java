@@ -123,6 +123,9 @@ public final class DevCommands {
                     .then(Commands.argument("speed", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(1, 200)).then(Commands.argument("seconds", IntegerArgumentType.integer(5, 3600))
                         .executes(c -> LatencyCheck.walk(c.getSource(), com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(c, "dx"), com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(c, "dz"),
                             com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(c, "speed"), IntegerArgumentType.getInteger(c, "seconds"))))))))
+            .then(Commands.literal("respawn")
+                .then(Commands.argument("delay", IntegerArgumentType.integer(0, 3600)).then(Commands.argument("radius", IntegerArgumentType.integer(0, 16))
+                    .executes(c -> LatencyCheck.respawn(c.getSource(), IntegerArgumentType.getInteger(c, "delay"), IntegerArgumentType.getInteger(c, "radius"))))))
             .then(Commands.literal("latency")
                 .then(Commands.argument("radius", IntegerArgumentType.integer(0, 16)).executes(c -> LatencyCheck.latency(c.getSource(), IntegerArgumentType.getInteger(c, "radius")))))
             .then(Commands.literal("network")
@@ -453,7 +456,8 @@ public final class DevCommands {
                     var R = io.github.profetgit.countryroads.retro.Retrofit.class;
                     CountryRoads.LOG.info("CR-RETRO queued=" + io.github.profetgit.countryroads.retro.Retrofit.queued + " noRoad=" + io.github.profetgit.countryroads.retro.Retrofit.plain
                         + " painted=" + io.github.profetgit.countryroads.retro.Retrofit.painted + " livedIn=" + io.github.profetgit.countryroads.retro.Retrofit.skippedLivedIn
-                        + " streetColumns=" + io.github.profetgit.countryroads.retro.Retrofit.streetsPainted + " crafted=" + io.github.profetgit.countryroads.retro.Retrofit.skippedCrafted + " craftedBlocks=" + io.github.profetgit.countryroads.retro.Retrofit.craftedSeen);
+                        + " streetColumns=" + io.github.profetgit.countryroads.retro.Retrofit.streetsPainted + " leavesCleared=" + io.github.profetgit.countryroads.retro.Retrofit.leavesCleared
+                        + " deferred=" + io.github.profetgit.countryroads.plan.RoadGate.deferredRoads + " capReleases=" + io.github.profetgit.countryroads.plan.RoadGate.releases + " campsSkipped=" + io.github.profetgit.countryroads.plan.RoadGate.skippedCamps + " crafted=" + io.github.profetgit.countryroads.retro.Retrofit.skippedCrafted + " craftedBlocks=" + io.github.profetgit.countryroads.retro.Retrofit.craftedSeen);
                     return true;
                 });
                 return 1;

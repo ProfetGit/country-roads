@@ -109,8 +109,8 @@ public final class VillageOracle {
         return sets.stream().map(s -> s.unwrapKey().map(k -> k.identifier().toString()).orElse("?")).toList();
     }
 
-    /** Village placement checks of one find() run here in parallel (each is a pure function of seed and chunk); they never wait on a plan. */
-    private static final java.util.concurrent.ExecutorService SCAN = java.util.concurrent.Executors.newFixedThreadPool(
+    /** Placement checks of one find() (villages, and StructureOracle's) run here in parallel (each is a pure function of seed and chunk); they never wait on a plan. */
+    static final java.util.concurrent.ExecutorService SCAN = java.util.concurrent.Executors.newFixedThreadPool(
         Integer.getInteger("countryroads.scanThreads", Math.max(1, Runtime.getRuntime().availableProcessors() / 2)), r -> {
             Thread t = new Thread(r, "CountryRoads-scan");
             t.setDaemon(true);

@@ -111,9 +111,49 @@ final class LatencyCheck {
             io.github.profetgit.countryroads.plan.Prefetch.EXTRA.remove(viewer);
             long[] dt = ticks.stream().mapToLong(Long::longValue).sorted().toArray();
             long p99 = dt.length == 0 ? 0 : dt[(int) Math.min(dt.length - 1, dt.length * 0.99)], worst = dt.length == 0 ? 0 : dt[dt.length - 1];
-            String line = String.format("CR-WALK from %d,%d speed=%.0f seconds=%d firstRingS=%d stallSeconds=%d longestStallS=%d genWaitMs=%d ended=%d,%d tickP99Ms=%d tickMaxMs=%d",
+            String line = String.format("CR-WALK from %d,%d speed=%.0f seconds=%d firstRingS=%d stallSeconds=%d longestStallS=%d genWaitMs=%d ended=%d,%d tickP99Ms=%d tickMaxMs=%d gated=%d/%d",
                 (int) src.getPosition().x, (int) src.getPosition().z, speed, seconds, firstOk[0], stalls[0], longest[0],
-                road == null ? 0 : (road.waitNanos.get() - wait0) / 1_000_000, (int) viewer[0], (int) viewer[1], p99 / 1_000_000, worst / 1_000_000);
+                road == null ? 0 : (road.waitNanos.get() - wait0) / 1_000_000, (int) viewer[0], (int) viewer[1], p99 / 1_000_000, worst / 1_000_000,
+                io.github.profetgit.countryroads.plan.RoadGate.gatedFeatures.get(), io.github.profetgit.countryroads.plan.RoadGate.gatedCamps.get());
+            CountryRoads.LOG.info(line);
+            src.sendSuccess(() -> Component.literal(line), false);
+            return true;
+        });
+        return 1;
+    }
+
+    /**
+     * A respawn onto saved ground: after delay seconds (while other commands load the worldgen threads), the server
+     * thread asks for the chunk at the position the way PlayerList.respawn does (a blocking full-chunk load), then a
+     * loading ticket over a (2r+1)^2 square. Reports how long the server thread was held and when the square was full.
+     */
+    static int respawn(CommandSourceStack src, int delaySeconds, int radius) {
+        ServerLevel level = src.getLevel();
+        BlockPos at = BlockPos.containing(src.getPosition());
+        int cx = at.getX() >> 4, cz = at.getZ() >> 4, side = 2 * radius + 1;
+        ChunkPos center = new ChunkPos(cx, cz);
+        int[] tick = {0};
+        long[] t = {0, 0};
+        DevCommands.queue(() -> {
+            if (++tick[0] < delaySeconds * 20) return false;
+            if (t[0] == 0) {
+                boolean wasLoaded = level.getChunkSource().getChunkNow(cx, cz) != null;
+                t[0] = System.nanoTime();
+                level.getChunk(cx, cz);
+                t[1] = System.nanoTime() - t[0];
+                CountryRoads.LOG.info("CR-RESPAWN-MAIN at {},{} wasLoaded={} mainBlockMs={}", at.getX(), at.getZ(), wasLoaded, t[1] / 1_000_000);
+                level.getChunkSource().addTicketWithRadius(TicketType.PLAYER_LOADING, center, radius + 2);
+                return false;
+            }
+            int missing = 0;
+            for (int i = 0; i < side * side; i++)
+                if (level.getChunkSource().getChunkNow(cx - radius + i % side, cz - radius + i / side) == null) missing++;
+            long now = System.nanoTime() - t[0];
+            if (missing > 0 && now < 600_000_000_000L) return false;
+            level.getChunkSource().removeTicketWithRadius(TicketType.PLAYER_LOADING, center, radius + 2);
+            var store = io.github.profetgit.countryroads.world.TerrainSampler.shared(level).store();
+            String line = String.format("CR-RESPAWN at %d,%d r=%d mainBlockMs=%d allMs=%d missing=%d urgent=%d storedColumnsRead=%d", at.getX(), at.getZ(), radius,
+                t[1] / 1_000_000, now / 1_000_000, missing, io.github.profetgit.countryroads.plan.RoadGate.urgent.get(), store == null ? -1 : store.hits.get());
             CountryRoads.LOG.info(line);
             src.sendSuccess(() -> Component.literal(line), false);
             return true;

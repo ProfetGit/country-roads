@@ -198,7 +198,7 @@
     "when": "<1.21.2"
   },
   {
-    "regex": "\\b(chunk|c|pos|j\\.pos)\\.pack\\(\\)",
+    "regex": "\\b(chunk|c|pos|center|j\\.pos)\\.pack\\(\\)",
     "to": "$1.toLong()",
     "when": "<26.1",
     "groups": "1"
@@ -208,7 +208,7 @@
     "to": "$1.$2",
     "when": "<26.1",
     "groups": "1",
-    "files": "^(GenContext|Retrofit|LatencyCheck)\\.java$"
+    "files": "^(GenContext|Retrofit|LatencyCheck|RoadGate)\\.java$"
   },
   {
     "regex": "InputConstants\\.MOUSE_BUTTON_4\\b",

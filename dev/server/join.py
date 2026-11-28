@@ -54,14 +54,14 @@ def main() -> int:
                 return 1
 
             def run_client():
-                with slots.slot("client", f"countryroads join {a.loader}"):
-                    res.update(client.run(mc=a.mc, loader=a.loader, out=work / "out", game=work / "game", mod_jars=[jar],
+                with slots.slot("client", f"countryroads join {a.loader}") as held:
+                    res.update(client.run(slot_held=held, mc=a.mc, loader=a.loader, out=work / "out", game=work / "game", mod_jars=[jar],
                                           fabric_api_jar=fabric, join=f"127.0.0.1:{a.port}", user=USER, timeout=240,
                                           props={"countryroads.traceNotices": "true"}))
 
             t = threading.Thread(target=run_client)
             t.start()
-            joined = ms.wait_for(log, proc, rf"{USER} joined the game", 200)
+            joined = ms.wait_for(log, proc, rf"{USER} joined the game", 900)
             print("joined" if joined else "FAIL client did not join")
             if joined:
                 time.sleep(8)

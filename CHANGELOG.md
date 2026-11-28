@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0-beta.9
+
+- No more long freezes on respawn in big modpacks. A chunk that waits for its road no longer holds up the game's chunk loading: other chunks keep generating, and saved chunks (where you respawn) load right away. On 1.20.1 Forge with Terralith and Tectonic and without C2ME, respawning after reopening the world froze the server for 251 s before and 6 s now, and the ground ahead of a player moving at 10 blocks a second loaded with 3 s of stalls in 200 s, where before it never caught up. In a brand-new world with heavy terrain mods, road planning still falls behind fast travel.
+- No more long freezes when you respawn, go through a portal or teleport into ground nobody has been to. The server waits at most 2 seconds for the roads there; after that the chunks around you generate right away and their roads are painted in a little later, from the same plans, once they are worked out. Leaves left hanging after a tree in the road is cleared are removed. On 1.21.1 NeoForge with C2ME, Distant Horizons, Tectonic and Terralith, respawning into new ground beside a road froze the server for 94-100 s (players were disconnected); it now takes 9.6 s, against 7.9 s without Country Roads. A wayside camp that was not planned yet by then is left out. `-Dcountryroads.waitCapMs=0` turns this off.
+- Roads near players are planned first: chunks the game is waiting for, then chunks near a player, then planning ahead. The 81 chunks around a spot with roads were ready 25-30% sooner, world creation took as long as before.
+- Terrain that roads were planned over is remembered with the world (in `data/countryroads/columns`, about 30 MB after travelling 7 km in our test), so after reopening a world the roads near you are planned in seconds instead of minutes. Changing the terrain mods empties it.
+- Stopping the server no longer waits for roads still being planned; chunks that were still generating get their roads the next time they load.
+- Structures that roads keep out of are looked up in parallel, so planning in new ground waits less on them.
+- Roads in every world generate exactly as before (unless the server had to stop waiting for them, as above).
+
 ## 1.0.0-beta.8
 
 - Now available for Minecraft 26.1.2 and 1.21.11 on Fabric, Quilt, NeoForge and Forge. Roads generate the same as on the other versions.

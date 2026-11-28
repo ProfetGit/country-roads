@@ -25,11 +25,18 @@ dependencies {
     testImplementation(platform("org.junit:junit-bom:5.13.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    // boots Minecraft's classes and registries (and this mod's mixins) inside JUnit, no window, no world
+    testImplementation("net.fabricmc:fabric-loader-junit:${property("deps.fabric_loader")}")
 }
 
+// worldgen tests (src/test) are written against 26.3's API: `./gradlew :26.3-fabric:test`
 tasks.test {
     useJUnitPlatform()
+    enabled = mc == "26.3"
+    maxHeapSize = "3G"
+    testLogging { events("passed", "failed", "skipped"); showStandardStreams = true; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
+tasks.named("compileTestJava") { enabled = mc == "26.3" }
 
 loom {
     runs.named("server") {

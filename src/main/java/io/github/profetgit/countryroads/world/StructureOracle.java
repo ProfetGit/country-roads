@@ -74,7 +74,7 @@ public final class StructureOracle {
 
     /** Structures whose start chunk lies in [minCx..maxCx] x [minCz..maxCz]; routeOnly: only sets with a surface structure. */
     public List<Site> find(int minCx, int minCz, int maxCx, int maxCz, boolean routeOnly) {
-        List<Site> out = new ArrayList<>();
+        List<int[]> candidates = new ArrayList<>();
         for (int i = 0; i < sets.size(); i++) {
             if (routeOnly && sets.get(i).value().structures().stream().noneMatch(e -> surface(e.structure()))) continue;
             RandomSpreadStructurePlacement spread = (RandomSpreadStructurePlacement) sets.get(i).value().placement();
@@ -83,11 +83,34 @@ public final class StructureOracle {
                 for (int gz = Math.floorDiv(minCz, sp); gz <= Math.floorDiv(maxCz, sp); gz++) {
                     ChunkPos c = spread.getPotentialStructureChunk(state.getLevelSeed(), gx * sp, gz * sp);
                     if (c.x() < minCx || c.x() > maxCx || c.z() < minCz || c.z() > maxCz) continue;
-                    int set = i;
-                    out.addAll(memo[i].computeIfAbsent(c.pack(), k -> compute(sets.get(set).value(), c)));
+                    candidates.add(new int[]{i, c.x(), c.z()});
                 }
         }
+        // the generation-point searches are the slow part (seconds each under terrain mods) and independent: spread
+        // them over the scan pool, the way VillageOracle.find does, instead of one after another on this planner
+        boolean nested = Thread.currentThread().getName().startsWith("CountryRoads-scan");
+        List<java.util.concurrent.CompletableFuture<?>> jobs = new ArrayList<>();
+        int[] local = null;
+        for (int[] k : candidates) {
+            if (memo[k[0]].containsKey(ChunkPos.pack(k[1], k[2]))) continue;
+            if (!sets.get(k[0]).value().placement().isStructureChunk(state, k[1], k[2])) continue;
+            if (local == null || nested) {
+                if (local == null) local = k;
+                else at(k);
+                continue;
+            }
+            jobs.add(java.util.concurrent.CompletableFuture.runAsync(() -> at(k), VillageOracle.SCAN));
+        }
+        if (local != null) at(local);
+        for (var j : jobs) j.join();
+        List<Site> out = new ArrayList<>();
+        for (int[] k : candidates) out.addAll(at(k));
         return out;
+    }
+
+    private List<Site> at(int[] k) {
+        ChunkPos c = new ChunkPos(k[1], k[2]);
+        return memo[k[0]].computeIfAbsent(c.pack(), key -> compute(sets.get(k[0]).value(), c));
     }
 
     private List<Site> compute(StructureSet set, ChunkPos c) {

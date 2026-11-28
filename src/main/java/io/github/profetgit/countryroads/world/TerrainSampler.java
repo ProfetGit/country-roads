@@ -33,7 +33,7 @@ public final class TerrainSampler {
     /** A far-away block: the biome tree keeps the last leaf and prefers it on a tie, so a lookup right after this one does not depend on the previous column. */
     private static final int COLD = 1 << 24;
 
-    private final ServerLevel level;
+    private final net.minecraft.world.level.LevelHeightAccessor level;
     private final ChunkGenerator generator;
     private final RandomState randomState;
     private final ThreadLocal<GenCompat.Biomes> biomes;
@@ -49,7 +49,42 @@ public final class TerrainSampler {
 
     /** One sampler per level shared by the planner and structure replays (FastHeights), so they share one column cache. */
     public static TerrainSampler shared(ServerLevel level) {
-        return SHARED.computeIfAbsent(level, TerrainSampler::new);
+        return SHARED.computeIfAbsent(level, l -> {
+            TerrainSampler t = new TerrainSampler(l);
+            if (ColumnStore.ON) t.store = ColumnStore.open(l.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
+                .resolve("data").resolve("countryroads").resolve("columns"), t.fingerprint());
+            return t;
+        });
+    }
+
+    /** The world's saved samples (shared samplers of a running server only). */
+    private volatile ColumnStore store;
+
+    /** Saves every shared sampler's new columns (server stop and every few minutes). */
+    public static void flushAll() {
+        java.util.List<TerrainSampler> all;
+        synchronized (SHARED) {
+            all = new java.util.ArrayList<>(SHARED.values());
+        }
+        for (TerrainSampler t : all) if (t.store != null) t.store.flush();
+    }
+
+    public ColumnStore store() {
+        return store;
+    }
+
+    void useStore(ColumnStore store) {
+        this.store = store;
+    }
+
+    /** Fresh samples of fixed probe columns: they change when the terrain does (another mod list, generator or seed). */
+    long fingerprint() {
+        long h = 0x51ED2700L ^ minY() * 31L ^ maxY();
+        for (int i = 0; i < 6; i++) {
+            Sample s = compute(-20000 + i * 7919, 15000 - i * 6007);
+            h = (h ^ ColumnStore.pack(s)) * 0x100000001B3L;
+        }
+        return h;
     }
 
     /** False when columns come from an approximation (UltraTerraForged's heightmap), so they must not stand in for vanilla heights. */
@@ -58,9 +93,14 @@ public final class TerrainSampler {
     }
 
     public TerrainSampler(ServerLevel level) {
-        this.level = level;
-        this.generator = level.getChunkSource().getGenerator();
-        this.randomState = level.getChunkSource().randomState();
+        this(level.getChunkSource().getGenerator(), level.getChunkSource().randomState(), level);
+    }
+
+    /** Without a level (tests): the generator, its random state and the world's height range. */
+    public TerrainSampler(ChunkGenerator generator, RandomState randomState, net.minecraft.world.level.LevelHeightAccessor height) {
+        this.level = height;
+        this.generator = generator;
+        this.randomState = randomState;
         this.biomes = ThreadLocal.withInitial(() -> GenCompat.biomes(generator, randomState));
     }
 
@@ -117,6 +157,12 @@ public final class TerrainSampler {
         long key = ((long) x << 32) ^ (z & 0xffffffffL);
         Sample s = cache.get(key);
         if (s != null) return s;
+        ColumnStore st = store;
+        if (st != null && (s = st.get(x, z)) != null) {
+            if (cache.size() > MAX_CACHE) cache.clear();
+            cache.put(key, s);
+            return s;
+        }
         if (!sparse && !batchFailed && utf() == null && BatchColumns.supports(generator) && chunkWanted(x >> 4, z >> 4)) {
             fillChunk(x >> 4, z >> 4);
             s = cache.get(key);
@@ -131,6 +177,7 @@ public final class TerrainSampler {
                 s = compute(x, z);
                 if (cache.size() > MAX_CACHE) cache.clear();
                 cache.put(key, s);
+                if (st != null) st.put(x, z, s);
             }
             mine.complete(s);
             return s;
@@ -198,8 +245,9 @@ public final class TerrainSampler {
                         b = biome(x, y, z);
                         quartBiomes.put(quart, b);
                     }
-                    cache.put(((long) x << 32) ^ (z & 0xffffffffL),
-                        new Sample(ground[i], water[i], b.is(BiomeTags.IS_OCEAN) || b.is(BiomeTags.IS_DEEP_OCEAN), b.is(BiomeTags.IS_RIVER)));
+                    Sample s = new Sample(ground[i], water[i], b.is(BiomeTags.IS_OCEAN) || b.is(BiomeTags.IS_DEEP_OCEAN), b.is(BiomeTags.IS_RIVER));
+                    cache.put(((long) x << 32) ^ (z & 0xffffffffL), s);
+                    if (store != null) store.put(x, z, s);
                 }
             }
         } catch (RuntimeException e) {

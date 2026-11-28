@@ -58,7 +58,7 @@ public final class BatchColumns {
     }
 
     /** Fills ground and water (256 each) for the chunk whose min block corner is (minX, minZ); false when it cannot batch. */
-    static boolean fill(ChunkGenerator generator, ServerLevel level, RandomState randomState, int minX, int minZ, int[] ground, int[] water) {
+    static boolean fill(ChunkGenerator generator, net.minecraft.world.level.LevelHeightAccessor level, RandomState randomState, int minX, int minZ, int[] ground, int[] water) {
         if (!(generator instanceof NoiseBasedChunkGenerator noiseGen)) return false;
         NoiseGeneratorSettings settings = noiseGen.generatorSettings().value();
         Aquifer.FluidPicker fluid = ((NoiseBasedChunkGeneratorAccessor) (Object) noiseGen).countryroads$globalFluidPicker().get();
@@ -144,7 +144,7 @@ public final class BatchColumns {
     }
 
     /** One column the way getBaseColumn builds it (a one-cell NoiseChunk), with the cheaper wrap; out = {ground, water}. False when it cannot. */
-    static boolean column(ChunkGenerator generator, ServerLevel level, RandomState randomState, int x, int z, int[] out) {
+    static boolean column(ChunkGenerator generator, net.minecraft.world.level.LevelHeightAccessor level, RandomState randomState, int x, int z, int[] out) {
         //? if >=26.3 {
         return false;
         //?} else {

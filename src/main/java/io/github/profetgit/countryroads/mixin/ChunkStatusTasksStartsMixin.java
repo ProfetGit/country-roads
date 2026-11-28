@@ -26,8 +26,13 @@ abstract class ChunkStatusTasksStartsMixin {
         ServerLevel level = context.level();
         if (!level.getServer().getWorldGenSettings().options().generateStructures()) return;
         try {
-            RoadNetwork n = io.github.profetgit.countryroads.gen.GenContext.distantHorizonsThread() ? null : RoadNetwork.get(level);
+            RoadNetwork n = io.github.profetgit.countryroads.gen.GenContext.skipRoads() ? null : RoadNetwork.get(level);
             if (n == null) return;
+            int cx = chunk.getPos().x(), cz = chunk.getPos().z();
+            // the wait cap may let this chunk through before its plans are done: then it gets no camp
+            boolean ready = n.plansReady(cx, cz, 80) || io.github.profetgit.countryroads.plan.RoadGate.awaitOrRelease(() -> n.plansReady(cx, cz, 80), chunk.getPos());
+            io.github.profetgit.countryroads.plan.RoadGate.campDone(chunk.getPos(), !ready);
+            if (!ready) return;
             EdgePlan p = n.campAt(chunk.getPos().x(), chunk.getPos().z());
             if (p != null) n.camps.addStart(chunk, p);
         } catch (Throwable t) {
@@ -58,8 +63,13 @@ abstract class ChunkStatusTasksStartsMixin {
                                    StructureTemplateManager templates, CallbackInfo ci) {
         if (!(((StructureManagerAccessor) structures).countryroads$level() instanceof ServerLevel level)) return;
         try {
-            RoadNetwork n = io.github.profetgit.countryroads.gen.GenContext.distantHorizonsThread() ? null : RoadNetwork.get(level);
+            RoadNetwork n = io.github.profetgit.countryroads.gen.GenContext.skipRoads() ? null : RoadNetwork.get(level);
             if (n == null) return;
+            int cx = chunk.getPos().x(), cz = chunk.getPos().z();
+            // the wait cap may let this chunk through before its plans are done: then it gets no camp
+            boolean ready = n.plansReady(cx, cz, 80) || io.github.profetgit.countryroads.plan.RoadGate.awaitOrRelease(() -> n.plansReady(cx, cz, 80), chunk.getPos());
+            io.github.profetgit.countryroads.plan.RoadGate.campDone(chunk.getPos(), !ready);
+            if (!ready) return;
             EdgePlan p = n.campAt(chunk.getPos().x(), chunk.getPos().z());
             if (p != null) n.camps.addStart(chunk, p);
         } catch (Throwable t) {

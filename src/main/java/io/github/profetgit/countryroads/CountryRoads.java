@@ -49,7 +49,16 @@ public final class CountryRoads {
         DevCommands.register(dispatcher);
     }
 
+    private static volatile MinecraftServer current;
+
+    /** The running server (null between worlds). */
+    public static MinecraftServer server() {
+        return current;
+    }
+
     public static void serverStarting(MinecraftServer server) {
+        current = server;
+        io.github.profetgit.countryroads.plan.RoadGate.serverStarting(server);
         Config.worldStarting(server);
     }
 
@@ -57,6 +66,8 @@ public final class CountryRoads {
     public static void serverTick(MinecraftServer server) {
         HousePaths.tick(server);
         DevCommands.tick();
+        io.github.profetgit.countryroads.plan.RoadGate.tickEnd();
+        Retrofit.sweep(server);
         Retrofit.tick();
         Prefetch.tick(server);
     }
@@ -67,6 +78,9 @@ public final class CountryRoads {
     }
 
     public static void serverStopping(MinecraftServer server) {
+        current = null;
+        io.github.profetgit.countryroads.plan.RoadGate.serverStopping();
+        io.github.profetgit.countryroads.world.TerrainSampler.flushAll();
         HousePaths.stop();
     }
 

@@ -26,3 +26,11 @@ tasks.register<Copy>("dist") {
     into(layout.projectDirectory.dir("dist"))
     doFirst { delete(layout.projectDirectory.dir("dist")) }
 }
+
+// src/test (Fabric Loader JUnit worldgen tests) is written against 26.3's API: only :26.3-fabric compiles and runs it
+subprojects {
+    val target = name
+    if (target != "26.3-fabric") tasks.configureEach {
+        if (name == "compileTestJava" || name == "test" || name == "processTestResources") enabled = false
+    }
+}
