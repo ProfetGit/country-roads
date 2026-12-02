@@ -18,8 +18,13 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
  * The server thread is about to wait for a chunk (a respawn, a teleport, a block read in unloaded ground): the road
  * plans that chunk and its neighbours need go to the front of the planner queue, and RoadGate's wait cap starts
  * counting. Only the slow path, never the cached lookups every block access makes.
+ *
+ * <p>Lithium and Canary overwrite getChunk and wait in their own getChunkBlocking (same parameters): priority 1100
+ * orders this after their 1000, which is what lets Mixin inject into the method they merged, and the second pair of
+ * injectors follows the wait there. Any other mod that replaces these: the injectors find nothing (require 0), and
+ * this mixin sits in countryroads.optional.mixins.json, so a clash costs the wait cap, never the game.
  */
-@Mixin(ServerChunkCache.class)
+@Mixin(value = ServerChunkCache.class, priority = 1100)
 abstract class ChunkWaitMixin {
     @Shadow @Final ServerLevel level;
 
@@ -27,6 +32,24 @@ abstract class ChunkWaitMixin {
         at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerChunkCache$MainThreadExecutor;managedBlock(Ljava/util/function/BooleanSupplier;)V"),
         require = 0)
     private void countryroads$urgent(int x, int z, ChunkStatus status, boolean load, CallbackInfoReturnable<?> cir) {
+        countryroads$begin(x, z, load);
+    }
+
+    @Inject(method = "getChunkBlocking", remap = false,
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerChunkCache$MainThreadExecutor;managedBlock(Ljava/util/function/BooleanSupplier;)V", remap = true),
+        require = 0)
+    private void countryroads$urgentMerged(int x, int z, ChunkStatus status, boolean load, CallbackInfoReturnable<?> cir) {
+        countryroads$begin(x, z, load);
+    }
+
+    @Inject(method = "getChunkBlocking", remap = false,
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerChunkCache$MainThreadExecutor;managedBlock(Ljava/util/function/BooleanSupplier;)V", shift = At.Shift.AFTER, remap = true),
+        require = 0)
+    private void countryroads$waitedMerged(int x, int z, ChunkStatus status, boolean load, CallbackInfoReturnable<?> cir) {
+        io.github.profetgit.countryroads.plan.RoadGate.waitEnd(level, x, z);
+    }
+
+    private void countryroads$begin(int x, int z, boolean load) {
         // load=false waits too: a collision check by a player on the edge of new ground waits for a chunk still generating
         try {
             io.github.profetgit.countryroads.plan.RoadGate.waitBegin(level, x, z, load);

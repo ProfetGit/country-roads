@@ -1,0 +1,15 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "io.github.profetgit.countryroads.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "ChunkGateMixin",
+    "ChunkLoadGateMixin",
+    "ChunkWaitMixin",
+    "StakeDataMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

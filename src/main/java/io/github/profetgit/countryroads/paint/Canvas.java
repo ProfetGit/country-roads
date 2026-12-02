@@ -45,6 +45,11 @@ public interface Canvas {
     default void beforeRemovingLog(BlockPos pos) {
     }
 
+    /** A live canvas: the cuts through trees too big to fell (for {@link TreeClear#remnants}); null otherwise. */
+    default TreeClear.Cuts cuts() {
+        return null;
+    }
+
     static Canvas proto(ChunkAccess chunk) {
         return new Canvas() {
             public BlockState get(BlockPos pos) {
@@ -130,8 +135,14 @@ public interface Canvas {
                 return level.getMaxY();
             }
 
+            private final TreeClear.Cuts cuts = new TreeClear.Cuts();
+
             public void beforeRemovingLog(BlockPos pos) {
-                TreeClear.fell(level, pos);
+                TreeClear.fell(level, pos, cuts);
+            }
+
+            public TreeClear.Cuts cuts() {
+                return cuts;
             }
 
             public ServerLevel level() {

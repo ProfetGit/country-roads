@@ -26,6 +26,37 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 final class RoadChecks {
     private RoadChecks() {}
 
+    /**
+     * A player digs up the top block of the nearest road column (within 48): that column must stop
+     * counting as road (speed, spawn rule), the one beside it not. Calls the rule PathBlocks.beforeBreak (every loader's
+     * break event) runs for a player, without a fake player (they differ per loader).
+     */
+    public static int digtest(CommandSourceStack src) {
+        net.minecraft.server.level.ServerLevel level = src.getLevel();
+        BlockPos at = BlockPos.containing(src.getPosition());
+        // a dev command: the few chunks around are loaded (generated) here, on the server thread
+        for (int cx = (at.getX() - 48) >> 4; cx <= (at.getX() + 49) >> 4; cx++)
+            for (int cz = (at.getZ() - 48) >> 4; cz <= (at.getZ() + 48) >> 4; cz++) level.getChunk(cx, cz);
+        for (int r = 0; r <= 48; r++)
+            for (int dx = -r; dx <= r; dx++)
+                for (int dz = -r; dz <= r; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != r) continue;
+                    int x = at.getX() + dx, z = at.getZ() + dz;
+                    if (!io.github.profetgit.countryroads.world.RoadColumns.isRoad(level, x, z) || !io.github.profetgit.countryroads.world.RoadColumns.isRoad(level, x + 1, z)) continue;
+                    BlockPos top = new BlockPos(x, level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1, z);
+                    var state = level.getBlockState(top);
+                    if (state.getCollisionShape(level, top).isEmpty()) continue;
+                    io.github.profetgit.countryroads.world.RoadColumns.brokenByPlayer(level, top, state);
+                    level.destroyBlock(top, false);
+                    boolean after = io.github.profetgit.countryroads.world.RoadColumns.isRoad(level, x, z), beside = io.github.profetgit.countryroads.world.RoadColumns.isRoad(level, x + 1, z);
+                    report(src, "CR-DIG " + (!after && beside ? "PASS" : "FAIL") + " at " + x + "," + top.getY() + "," + z + " block=" + state.getBlock().getDescriptionId()
+                        + " roadAfter=" + after + " besideStillRoad=" + beside);
+                    return 1;
+                }
+        report(src, "CR-DIG FAIL no road column within 48 blocks");
+        return 1;
+    }
+
     private static void report(CommandSourceStack src, String line) {
         CountryRoads.LOG.info(line);
         src.sendSuccess(() -> Component.literal(line), false);

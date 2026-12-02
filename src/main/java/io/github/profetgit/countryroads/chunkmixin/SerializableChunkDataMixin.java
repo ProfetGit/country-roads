@@ -88,11 +88,15 @@ public abstract class SerializableChunkDataMixin {
     private static void countryroads$write(ServerLevel level, ChunkAccess chunk, CallbackInfoReturnable<CompoundTag> cir) {
         RoadColumns cols = RoadColumns.get(chunk);
         if (cols != null) cir.getReturnValue().putLongArray(KEY, cols.bits());
+        if (io.github.profetgit.countryroads.retro.Retrofit.TRACE)
+            io.github.profetgit.countryroads.CountryRoads.LOG.info("CR-RT write {} cols={} {}@{} on {}", chunk.getPos(), cols != null, chunk.getClass().getSimpleName(), System.identityHashCode(chunk), Thread.currentThread().getName());
     }
 
     @Inject(method = "read", at = @At("RETURN"))
     private static void countryroads$read(ServerLevel level, PoiManager poi, RegionStorageInfo info, ChunkPos pos, CompoundTag tag, CallbackInfoReturnable<ProtoChunk> cir) {
         if (cir.getReturnValue() != null && tag.contains(KEY, 12)) RoadColumns.store.set(cir.getReturnValue(), new RoadColumns(tag.getLongArray(KEY)));
+        if (io.github.profetgit.countryroads.retro.Retrofit.TRACE)
+            io.github.profetgit.countryroads.CountryRoads.LOG.info("CR-RT read {} key={}", pos, tag.contains(KEY, 12));
     }
 }
 *///?} else {

@@ -85,10 +85,10 @@ public final class FabricEntry implements ModInitializer {
         *///?}
         //? if >=26.1 {
         CreativeModeTabEvents.modifyOutputEvent(ResourceKey.create(Registries.CREATIVE_MODE_TAB, Identifier.withDefaultNamespace("tools_and_utilities")))
-            .register(out -> out.accept(Stake.ITEM));
+            .register(out -> { if (io.github.profetgit.countryroads.Config.get().surveyorsStake) out.accept(Stake.ITEM); });
         //?} else {
         /*net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents.modifyEntriesEvent(net.minecraft.world.item.CreativeModeTabs.TOOLS_AND_UTILITIES)
-            .register(out -> out.accept(Stake.ITEM));
+            .register(out -> { if (io.github.profetgit.countryroads.Config.get().surveyorsStake) out.accept(Stake.ITEM); });
         *///?}
 
         ServerLifecycleEvents.SERVER_STARTING.register(CountryRoads::serverStarting);

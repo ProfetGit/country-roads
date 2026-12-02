@@ -171,6 +171,7 @@ public final class DevCommands {
                 .then(Commands.argument("radius", IntegerArgumentType.integer(16, 4000)).executes(c -> PropChecks.props(c.getSource(), IntegerArgumentType.getInteger(c, "radius")))))
             .then(Commands.literal("fields")
                 .then(Commands.argument("radius", IntegerArgumentType.integer(16, 4000)).executes(c -> FieldChecks.fields(c.getSource(), IntegerArgumentType.getInteger(c, "radius")))))
+            .then(Commands.literal("digtest").executes(c -> RoadChecks.digtest(c.getSource())))
             .then(Commands.literal("perks")
                 .then(Commands.argument("radius", IntegerArgumentType.integer(16, 4000)).executes(c -> RoadChecks.perks(c.getSource(), IntegerArgumentType.getInteger(c, "radius")))))
             .then(Commands.literal("inhabit")
@@ -379,6 +380,28 @@ public final class DevCommands {
                         });
                         return 1;
                     })))))
+            .then(Commands.literal("stakestate").executes(c -> {
+                var server = c.getSource().getServer();
+                var id = io.github.profetgit.countryroads.path.Stake.ID;
+                boolean recipe;
+                //? if >=1.21.2 {
+                recipe = server.getRecipeManager().byKey(net.minecraft.resources.ResourceKey.create(Registries.RECIPE, id)).isPresent();
+                //?} else {
+                /*recipe = server.getRecipeManager().byKey(id).isPresent();
+                *///?}
+                var adv = net.minecraft.resources.Identifier.fromNamespaceAndPath(CountryRoads.ID, "recipes/surveyors_stake");
+                boolean advancement;
+                //? if >=1.21 {
+                advancement = server.getAdvancements().get(adv) != null;
+                //?} else {
+                /*advancement = server.getAdvancements().getAdvancement(adv) != null;
+                *///?}
+                boolean hidden = new net.minecraft.world.item.ItemStack(io.github.profetgit.countryroads.path.Stake.ITEM)
+                    .is(net.minecraft.tags.TagKey.create(Registries.ITEM, net.minecraft.resources.Identifier.fromNamespaceAndPath("c", "hidden_from_recipe_viewers")));
+                CountryRoads.LOG.info("CR-STAKE-STATE enabled=" + io.github.profetgit.countryroads.Config.get().surveyorsStake
+                    + " recipe=" + recipe + " advancement=" + advancement + " hidden=" + hidden);
+                return 1;
+            }))
             .then(Commands.literal("kitwoods").executes(c -> {
                 io.github.profetgit.countryroads.CountryRoads.LOG.info(io.github.profetgit.countryroads.path.BridgeKit.woodCheck());
                 return 1;
@@ -457,7 +480,7 @@ public final class DevCommands {
                     CountryRoads.LOG.info("CR-RETRO queued=" + io.github.profetgit.countryroads.retro.Retrofit.queued + " noRoad=" + io.github.profetgit.countryroads.retro.Retrofit.plain
                         + " painted=" + io.github.profetgit.countryroads.retro.Retrofit.painted + " livedIn=" + io.github.profetgit.countryroads.retro.Retrofit.skippedLivedIn
                         + " streetColumns=" + io.github.profetgit.countryroads.retro.Retrofit.streetsPainted + " leavesCleared=" + io.github.profetgit.countryroads.retro.Retrofit.leavesCleared
-                        + " deferred=" + io.github.profetgit.countryroads.plan.RoadGate.deferredRoads + " capReleases=" + io.github.profetgit.countryroads.plan.RoadGate.releases + " campsSkipped=" + io.github.profetgit.countryroads.plan.RoadGate.skippedCamps + " crafted=" + io.github.profetgit.countryroads.retro.Retrofit.skippedCrafted + " craftedBlocks=" + io.github.profetgit.countryroads.retro.Retrofit.craftedSeen);
+                        + " deferred=" + io.github.profetgit.countryroads.plan.RoadGate.deferredRoads + " capReleases=" + io.github.profetgit.countryroads.plan.RoadGate.releases + " campsSkipped=" + io.github.profetgit.countryroads.plan.RoadGate.skippedCamps + " campSteps=" + io.github.profetgit.countryroads.plan.RoadGate.campSteps + " campHeldMs=" + io.github.profetgit.countryroads.plan.RoadGate.campHeldNanos.get() / 1_000_000 + " campWaitsCut=" + io.github.profetgit.countryroads.plan.RoadGate.campWaitsCut +" crafted=" + io.github.profetgit.countryroads.retro.Retrofit.skippedCrafted + " deferredRescued=" + io.github.profetgit.countryroads.retro.Retrofit.deferredRescued + " logsCleared=" + io.github.profetgit.countryroads.retro.Retrofit.logsCleared + " restored=" + io.github.profetgit.countryroads.world.RoadColumns.restored + " savedByEvent=" + io.github.profetgit.countryroads.world.ChunkDataHooks.savedByEvent + " loadedByEvent=" + io.github.profetgit.countryroads.world.ChunkDataHooks.loadedByEvent + " craftedBlocks=" + io.github.profetgit.countryroads.retro.Retrofit.craftedSeen);
                     return true;
                 });
                 return 1;

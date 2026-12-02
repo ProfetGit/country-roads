@@ -75,7 +75,7 @@ tasks.processResources {
     if (!mc.startsWith("1.20")) exclude("countryroads.chunkdata.mixins.json")
     filesMatching("fabric.mod.json") {
         expand(props)
-        if (mc.startsWith("1.20")) filter { it.replace("\"mixins\": [\"countryroads.mixins.json\"]", "\"mixins\": [\"countryroads.mixins.json\", \"countryroads.chunkdata.mixins.json\"]") }
+        if (mc.startsWith("1.20")) filter { it.replace("\"countryroads.optional.mixins.json\"]", "\"countryroads.optional.mixins.json\", \"countryroads.chunkdata.mixins.json\"]") }
     }
     if (mc.startsWith("1.20")) {
         // 1.20.1: plural data folders, recipe/advancement/loot formats of its own (src/legacy), an item model file instead of the items/ definition

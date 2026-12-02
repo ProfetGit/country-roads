@@ -60,6 +60,29 @@ public final class TerrainSampler {
     /** The world's saved samples (shared samplers of a running server only). */
     private volatile ColumnStore store;
 
+    /**
+     * The server is stopping: every shared sampler refuses further samples, so the plans still queued or running for
+     * this world end at their next column instead of holding the planner threads (and the old world in memory) while
+     * the next world opens in the same game.
+     */
+    public static void closeAll() {
+        synchronized (SHARED) {
+            for (TerrainSampler t : SHARED.values()) t.closed = true;
+        }
+    }
+
+    /** The server stopped: the next world gets its own samplers. */
+    public static void forgetAll() {
+        SHARED.clear();
+    }
+
+    private volatile boolean closed;
+
+    /** This world closed (see {@link #closeAll}). */
+    public boolean closed() {
+        return closed;
+    }
+
     /** Saves every shared sampler's new columns (server stop and every few minutes). */
     public static void flushAll() {
         java.util.List<TerrainSampler> all;
@@ -140,7 +163,7 @@ public final class TerrainSampler {
         for (int from = 0; from < xs.length; from += PREFETCH_TASK) {
             int a = from, b = Math.min(xs.length, from + PREFETCH_TASK);
             HELPERS.execute(() -> {
-                for (int k = a; k < b && !cancelled.getAsBoolean(); k++) {
+                for (int k = a; k < b && !closed && !cancelled.getAsBoolean(); k++) {
                     long key = ((long) xs[k] << 32) ^ (zs[k] & 0xffffffffL);
                     if (cache.containsKey(key) || pending.containsKey(key)) continue;
                     try {
@@ -154,6 +177,7 @@ public final class TerrainSampler {
     }
 
     private Sample sample(int x, int z, boolean sparse) {
+        if (closed) throw new java.util.concurrent.CancellationException("world closed");
         long key = ((long) x << 32) ^ (z & 0xffffffffL);
         Sample s = cache.get(key);
         if (s != null) return s;
@@ -206,6 +230,7 @@ public final class TerrainSampler {
 
     /** The slow noise-column sample, also used to check the fast one. */
     public Sample sampleColumn(int x, int z) {
+        if (closed) throw new java.util.concurrent.CancellationException("world closed");
         return computeColumn(x, z);
     }
 

@@ -82,6 +82,11 @@ public final class GenContext {
         // a chunk the wait cap let through waits on no plan: the masks that are ready guard its features' writes into
         // painted neighbours, and when its own is ready too it paints as usual, else Retrofit paints it later
         boolean deferred = io.github.profetgit.countryroads.plan.RoadGate.deferred(center);
+        if (deferred && io.github.profetgit.countryroads.plan.RoadGate.DEFER_ALL) {
+            // dev: nothing painted at generation, every road comes from Retrofit (trees and all already standing)
+            CURRENT.remove();
+            return;
+        }
         for (int dx = -1; dx <= 1; dx++)
             for (int dz = -1; dz <= 1; dz++) {
                 ChunkMask m = deferred ? n.maskNow(center.x() + dx, center.z() + dz) : n.mask(center.x() + dx, center.z() + dz);

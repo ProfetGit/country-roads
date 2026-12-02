@@ -53,8 +53,9 @@ public final class Camps {
         this.sampler = ThreadLocal.withInitial(() -> io.github.profetgit.countryroads.world.GenCompat.sampler(rs));
     }
 
+    /** Camps can generate in this world: the game has abandoned camps (26.3 only) and the world's settings keep them on. */
     public boolean available() {
-        return campSet != null && !variants.isEmpty();
+        return campSet != null && !variants.isEmpty() && io.github.profetgit.countryroads.Config.world().waysideCamps;
     }
 
     /** Picks at most one camp for the plan: a dry, gentle stretch, 14+ blocks beside the road. */

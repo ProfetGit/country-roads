@@ -49,6 +49,7 @@ public final class ConfigScreen extends OptionsSubScreen {
             percent("mount_speed", 5, 10, c.mountSpeed, v -> c.mountSpeed = v),
             bool("no_monsters", c.noMonstersOnRoads, v -> c.noMonstersOnRoads = v),
             bool("maps", c.roadsOnMaps, v -> c.roadsOnMaps = v),
+            bool("stake", c.surveyorsStake, v -> c.surveyorsStake = v),
             bool("house_paths", c.housePaths, v -> c.housePaths = v),
             bool("old_chunks", c.roadsInOldChunks, v -> c.roadsInOldChunks = v));
         list.addHeader(Component.translatable("countryroads.config.header.new_worlds"));

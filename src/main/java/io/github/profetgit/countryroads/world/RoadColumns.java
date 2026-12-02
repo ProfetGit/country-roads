@@ -3,6 +3,7 @@ package io.github.profetgit.countryroads.world;
 import com.mojang.serialization.Codec;
 import java.util.Arrays;
 import java.util.stream.LongStream;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -55,6 +56,20 @@ public record RoadColumns(long[] bits) {
         chunk.markUnsaved();
     }
 
+    /**
+     * A player broke the block a road column is walked on (the block over it has nothing to stand on: air, a plant, a
+     * pebble or snow): the road is gone there, so the column stops counting as road (no speed bonus, monsters may
+     * spawn). Untouched roads keep every column, their frayed grass and sand edges too. Returns whether it was road.
+     */
+    public static boolean brokenByPlayer(Level level, net.minecraft.core.BlockPos pos, net.minecraft.world.level.block.state.BlockState state) {
+        if (!isRoad(level, pos.getX(), pos.getZ()) || state.getCollisionShape(level, pos).isEmpty()) return false;
+        net.minecraft.core.BlockPos up = pos.above();
+        net.minecraft.world.level.block.state.BlockState above = level.getBlockState(up);
+        if (!above.getCollisionShape(level, up).isEmpty() && !above.is(net.minecraft.world.level.block.Blocks.SNOW)) return false;
+        mark(level, pos.getX(), pos.getZ(), false);
+        return true;
+    }
+
     public boolean road(int lx, int lz) {
         int i = (lz << 4) | lx;
         return bits.length >= 4 && (bits[i >> 6] & (1L << (i & 63))) != 0;
@@ -72,6 +87,36 @@ public record RoadColumns(long[] bits) {
     /** Always stored, empty too: its presence means "Country Roads has handled this chunk" (old-world retrofit skips it). */
     public static void store(ChunkAccess chunk, RoadColumns cols) {
         store.set(chunk, cols);
+        if (!(chunk instanceof LevelChunk) && !(chunk instanceof net.minecraft.world.level.chunk.ImposterProtoChunk)) {
+            if (PAINTED.size() > 65_536) PAINTED.clear();
+            PAINTED.put(ChunkPos.pack(chunk.getPos().x(), chunk.getPos().z()), cols);
+        }
+    }
+
+    /**
+     * Chunks painted while generating this session, until they load in full. In a big modpack (Craftoria, 2026-11-29)
+     * some arrived at the full chunk without the columns stored on the generating chunk: another mod's chunk handling
+     * dropped them. They are put back from here instead of the road being painted a second time over itself.
+     */
+    private static final java.util.concurrent.ConcurrentHashMap<Long, RoadColumns> PAINTED = new java.util.concurrent.ConcurrentHashMap<>();
+    public static final java.util.concurrent.atomic.AtomicLong restored = new java.util.concurrent.atomic.AtomicLong();
+
+    /** A full chunk just loaded: its columns, put back if they were lost on the way; null when this session never painted it. */
+    public static RoadColumns loaded(LevelChunk chunk) {
+        long key = ChunkPos.pack(chunk.getPos().x(), chunk.getPos().z());
+        RoadColumns mine = PAINTED.remove(key);
+        if (mine == null || store.get(chunk) != null) return null;
+        store.set(chunk, mine);
+        chunk.markUnsaved();
+        if (restored.incrementAndGet() == 1)
+            io.github.profetgit.countryroads.CountryRoads.LOG.info("Chunk {} reached the game without the road data Country Roads stored on it while it generated"
+                + " (another mod's chunk handling); put back. Further cases are counted, not logged.", chunk.getPos());
+        return mine;
+    }
+
+    /** The server stopped. */
+    public static void forget() {
+        PAINTED.clear();
     }
 
     public static boolean handled(ChunkAccess chunk) {

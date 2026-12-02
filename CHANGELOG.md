@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.0-beta.10
+
+- Works with Lithium, Canary and Radium again: beta.9 stopped the game from starting with them, or froze it while loading the world (on Fabric, NeoForge and Forge alike; also through Sinytra Connector). Checked with Lithium on 26.3, 26.2 and 1.21.1, Canary on 1.20.1, in the Craftoria modpack (500+ mods) with Lithium added and in Craft to Exile 2 (330 mods, Radium). The speed-up beta.9 brought for respawning in new ground keeps working with them.
+- C2ME, and every version before 26.3: each new chunk held a world generation thread while its roads were planned, waiting for a wayside camp that only 26.3 has. With C2ME every one of its threads could end up waiting there, so new chunks stopped loading until the planning caught up; without C2ME it slowed generation for everyone. Nothing waits there now: the roads are planned while the chunk generates. Tested on 1.21.1 NeoForge: with C2ME none of its threads wait any more (all of them did in beta.9), without C2ME a fresh area finishes loading in 35-39 s instead of 48 s on a busy 8-thread test.
+- Big NeoForge modpacks: in Craftoria every chunk lost Country Roads' road data the first time it was saved, so roads gave no speed bonus, monsters spawned on them, and roads were painted a second time over themselves when their chunks loaded again (or left out next to their own blocks). The data is now also saved through the loader's own chunk save event, whatever mod does the saving (NeoForge, and Forge on 1.20.1 and 1.21.1): all 1601 road spots tested kept it.
+- The parts of Country Roads that only speed up chunk loading can no longer stop the game from starting if another mod changes the same code: the game logs one warning and runs on without that speed-up.
+- Leaving a world and opening it again (or another one) in the same game: road planning for the world you left stops at once, so the next world no longer waits behind it.
+- Roads that are painted in after their chunks generated (when the game could not wait for them, and in chunks from before the mod was installed) fell every tree in their way whole, giant and modded trees included, instead of leaving pieces of branch floating; next to a village they are no longer left out because of the village's own houses.
+- Digging up a road ends its speed bonus and the no-monsters rule on the spots you dug.
+- New setting "Surveyor's Stake": off removes its recipe, hides it from JEI, EMI and REI and the creative menu, and makes stakes do nothing (for packs without house paths).
+- Roads in every world generate exactly as before.
+
 ## 1.0.0-beta.9
 
 - No more long freezes on respawn in big modpacks. A chunk that waits for its road no longer holds up the game's chunk loading: other chunks keep generating, and saved chunks (where you respawn) load right away. On 1.20.1 Forge with Terralith and Tectonic and without C2ME, respawning after reopening the world froze the server for 251 s before and 6 s now, and the ground ahead of a player moving at 10 blocks a second loaded with 3 s of stalls in 200 s, where before it never caught up. In a brand-new world with heavy terrain mods, road planning still falls behind fast travel.

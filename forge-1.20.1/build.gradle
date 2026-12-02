@@ -37,6 +37,7 @@ mixin {
     add sourceSets.main, "countryroads.refmap.json"
     config "countryroads.mixins.json"
     config "countryroads.chunkdata.mixins.json"
+    config "countryroads.optional.mixins.json"
 }
 
 repositories {
@@ -78,7 +79,7 @@ processResources {
     filesMatching('data/*/loot_table/**') { it.path = it.path.replace('/loot_table/', '/loot_tables/') }
     from(file('../src/legacy/1.20.1/resources'))
     filesMatching('META-INF/mods.toml') { expand(p) }
-    filesMatching('*.mixins.json') { filter { it.replace('JAVA_21', 'JAVA_17').replace('"required": true,', '"required": true,\n  "refmap": "countryroads.refmap.json",') } }
+    filesMatching('*.mixins.json') { filter { it.replace('JAVA_21', 'JAVA_17').replace('"required": true,', '"required": true,\n  "refmap": "countryroads.refmap.json",').replace('"required": false,', '"required": false,\n  "refmap": "countryroads.refmap.json",') } }
     filesMatching('pack.mcmeta') {
         filter { line -> line.contains('"min_format"') ? '    "pack_format": 15' : (line.contains('"max_format"') ? null : line) }
     }
@@ -86,13 +87,13 @@ processResources {
 
 jar {
     from(rootProject.file('../LICENSE'))
-    manifest { attributes 'MixinConfigs': 'countryroads.mixins.json,countryroads.chunkdata.mixins.json' }
+    manifest { attributes 'MixinConfigs': 'countryroads.mixins.json,countryroads.chunkdata.mixins.json,countryroads.optional.mixins.json' }
     finalizedBy 'reobfJar'
 }
 
 tasks.jarJar.configure {
     archiveClassifier = ''
-    manifest { attributes 'MixinConfigs': 'countryroads.mixins.json,countryroads.chunkdata.mixins.json' }
+    manifest { attributes 'MixinConfigs': 'countryroads.mixins.json,countryroads.chunkdata.mixins.json,countryroads.optional.mixins.json' }
     finalizedBy 'reobfJarJar'
 }
 tasks.named('assemble') { dependsOn 'jarJar' }

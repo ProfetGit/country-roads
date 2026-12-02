@@ -19,6 +19,9 @@ config = "countryroads.mixins.json"
 [[mixins]]
 config = "countryroads.chunkdata.mixins.json"
 
+[[mixins]]
+config = "countryroads.optional.mixins.json"
+
 [[dependencies.countryroads]]
 modId = "minecraft"
 type = "required"

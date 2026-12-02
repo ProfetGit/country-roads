@@ -106,7 +106,7 @@ public final class ForgeEntry {
     }
 
     private static void tabs(BuildCreativeModeTabContentsEvent event) {
-        if (event.getTabKey().equals(CreativeModeTabs.TOOLS_AND_UTILITIES)) event.accept(Stake.ITEM);
+        if (io.github.profetgit.countryroads.Config.get().surveyorsStake && event.getTabKey().equals(CreativeModeTabs.TOOLS_AND_UTILITIES)) event.accept(Stake.ITEM);
     }
 }
 *///?}

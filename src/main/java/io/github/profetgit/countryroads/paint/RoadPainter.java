@@ -571,7 +571,7 @@ public final class RoadPainter {
         for (int y = y0; y <= y1; y++) {
             BlockState here = get(x, y, z);
             if (here.isAir()) continue;
-            if (here.is(BlockTags.LOGS)) chunk.beforeRemovingLog(pos.set(x, y, z).immutable());
+            if (TreeClear.wood(here)) chunk.beforeRemovingLog(pos.set(x, y, z).immutable());
             if (TRACE && (io.github.profetgit.countryroads.gen.GenContext.woody(here) || here.is(BlockTags.LEAVES)))
                 io.github.profetgit.countryroads.CountryRoads.LOG.info("CR-TRACE paintclear " + x + "," + y + "," + z + " " + here.getBlock().getDescriptionId(), new Throwable("where"));
             if (!get(x, y, z).isAir()) set(x, y, z, AIR);

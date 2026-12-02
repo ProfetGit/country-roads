@@ -77,12 +77,12 @@ processResources {
 
 jar {
     from(rootProject.file('../LICENSE'))
-    manifest { attributes 'MixinConfigs': 'countryroads.mixins.json,countryroads.chunkdata.mixins.json' }
+    manifest { attributes 'MixinConfigs': 'countryroads.mixins.json,countryroads.chunkdata.mixins.json,countryroads.optional.mixins.json' }
 }
 
 tasks.jarJar.configure {
     archiveClassifier = ''
-    manifest { attributes 'MixinConfigs': 'countryroads.mixins.json,countryroads.chunkdata.mixins.json' }
+    manifest { attributes 'MixinConfigs': 'countryroads.mixins.json,countryroads.chunkdata.mixins.json,countryroads.optional.mixins.json' }
     finalizedBy 'publishForTests'
 }
 tasks.named('assemble') { dependsOn 'jarJar' }

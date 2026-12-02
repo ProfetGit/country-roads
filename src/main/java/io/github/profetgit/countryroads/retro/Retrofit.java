@@ -29,7 +29,13 @@ public final class Retrofit {
     public static final long LIVED_IN = 72_000;
     private static final long BUDGET_NANOS = 3_000_000;
 
-    private record Job(ServerLevel level, ChunkPos pos, ChunkMask mask, java.util.List<io.github.profetgit.countryroads.world.StreetBands> streets) {}
+    /**
+     * deferred: a chunk the wait cap let generate before its roads were planned. It is painted as generation would have
+     * painted it: players standing around while it waited do not make it lived in, and the village or structure blocks
+     * worldgen put there (boxes) are not builds. A block a player placed outside them still keeps the road out.
+     */
+    private record Job(ServerLevel level, ChunkPos pos, ChunkMask mask, java.util.List<io.github.profetgit.countryroads.world.StreetBands> streets,
+                       boolean deferred, java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> boxes) {}
 
     private static final ConcurrentLinkedQueue<Job> READY = new ConcurrentLinkedQueue<>();
     /** Its own threads: a job waits on road plans, so it must never occupy a planner thread (deadlock). */
@@ -41,13 +47,31 @@ public final class Retrofit {
     private static final Set<Long> PENDING = ConcurrentHashMap.newKeySet();
     public static final java.util.Map<String, Integer> craftedSeen = new java.util.concurrent.ConcurrentHashMap<>();
     public static long queued, painted, skippedLivedIn, skippedCrafted, plain, streetsPainted, leavesCleared;
+    /** Deferred chunks painted that beta.9's rule (lived in, or any crafted block, village houses too) left without their road. */
+    public static long deferredRescued;
+    /** -Dcountryroads.traceRetro=true: each chunk's generation-time paint (CR-RT gen) and each chunk queued here (CR-RT queue). */
+    public static final boolean TRACE = Boolean.getBoolean("countryroads.traceRetro");
+    /** Floating pieces of trees too big to fell, removed after a late paint (logs). */
+    public static long logsCleared;
     /** Tests only: hold finished jobs until resumed (-Dcountryroads.retrofit.paused=true). */
     public static volatile boolean paused = Boolean.getBoolean("countryroads.retrofit.paused");
 
     private Retrofit() {}
 
+    /** Bumped when a server stops: jobs of the world before are dropped when they finish. */
+    private static volatile int epoch;
+
+    /** The server stopped: nothing queued for its world carries over to the next one opened in the same game. */
+    public static void reset() {
+        epoch++;
+        RoadColumns.forget();
+        PENDING.clear();
+        READY.clear();
+    }
+
     public static void onLoad(ServerLevel level, LevelChunk chunk, boolean generated) {
         ChunkPos pos = chunk.getPos();
+        RoadColumns.loaded(chunk);
         // a chunk the wait cap let generate before its roads were planned is painted like an old one, setting or not
         boolean deferred = io.github.profetgit.countryroads.plan.RoadGate.deferred(pos);
         if (generated && !deferred || RoadColumns.handled(chunk) || !deferred && !io.github.profetgit.countryroads.Config.get().roadsInOldChunks) {
@@ -58,8 +82,13 @@ public final class Retrofit {
         if (n == null) return;
         if (!PENDING.add(pos.pack())) return;
         queued++;
-        CompletableFuture.supplyAsync(() -> new Job(level, pos, n.mask(pos.x(), pos.z()), n.streets(pos.x(), pos.z())), WAITERS)
+        if (TRACE) CountryRoads.LOG.info("CR-RT queue {} generated={} deferred={} on {} chunk={}@{}", pos, generated, deferred, Thread.currentThread().getName(),
+            chunk.getClass().getName(), System.identityHashCode(chunk));
+        int at = epoch;
+        CompletableFuture.supplyAsync(() -> new Job(level, pos, n.mask(pos.x(), pos.z()), n.streets(pos.x(), pos.z()), deferred,
+                deferred ? n.worldgenBoxes(pos.x(), pos.z()) : java.util.List.of()), WAITERS)
             .whenComplete((m, err) -> {
+                if (at != epoch) return;
                 if (err != null) {
                     PENDING.remove(pos.pack());
                     CountryRoads.LOG.error("Road retrofit planning failed for {}", pos, err);
@@ -115,14 +144,17 @@ public final class Retrofit {
         io.github.profetgit.countryroads.plan.RoadGate.undefer(j.pos);
         if (RoadColumns.handled(chunk)) return;
         RoadColumns cols = RoadColumns.empty();
-        boolean lived = livedIn(j.level, j.pos);
+        boolean lived = !j.deferred && livedIn(j.level, j.pos);
         if (!j.mask.any()) plain++;
         else {
             if (lived) skippedLivedIn++;
-            else if (crafted(j.level, j.mask)) skippedCrafted++;
+            else if (crafted(j.level, j.mask, j.boxes)) skippedCrafted++;
             else {
-                RoadPainter.paint(Canvas.live(j.level, chunk), j.mask, cols);
+                if (j.deferred && (livedIn(j.level, j.pos) || crafted(j.level, j.mask))) deferredRescued++;
+                Canvas canvas = Canvas.live(j.level, chunk);
+                RoadPainter.paint(canvas, j.mask, cols);
                 painted++;
+                logsCleared += io.github.profetgit.countryroads.paint.TreeClear.remnants(j.level, canvas.cuts());
                 leavesCleared += io.github.profetgit.countryroads.paint.TreeClear.orphanLeaves(j.level, j.pos.x(), j.pos.z(), lowestShaped(j.mask, chunk));
             }
         }
@@ -154,6 +186,11 @@ public final class Retrofit {
 
     /** Crafted blocks near the road mean someone built here: leave the chunk alone. */
     static boolean crafted(ServerLevel level, ChunkMask m) {
+        return crafted(level, m, java.util.List.of());
+    }
+
+    /** As above, not counting blocks inside these worldgen piece boxes (2 blocks around them). */
+    static boolean crafted(ServerLevel level, ChunkMask m, java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> worldgen) {
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         for (int i = 0; i < 256; i++) {
             // the painter shapes out to CUT_REACH (cut slopes, banks): anything built that far out would be cut
@@ -161,11 +198,17 @@ public final class Retrofit {
             int x = (m.cx << 4) + (i & 15), z = (m.cz << 4) + (i >> 4);
             int top = (int) Math.floor(m.surface(i));
             for (int y = top - 3; y <= top + 10; y++)
-                if (isCrafted(level.getBlockState(p.set(x, y, z)))) {
+                if (isCrafted(level.getBlockState(p.set(x, y, z))) && !inside(worldgen, x, y, z)) {
                     craftedSeen.merge(level.getBlockState(p).getBlock().getDescriptionId().replace("block.minecraft.", ""), 1, Integer::sum);
                     return true;
                 }
         }
+        return false;
+    }
+
+    private static boolean inside(java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> boxes, int x, int y, int z) {
+        for (var b : boxes)
+            if (x >= b.minX() - 2 && x <= b.maxX() + 2 && y >= b.minY() - 2 && y <= b.maxY() + 2 && z >= b.minZ() - 2 && z <= b.maxZ() + 2) return true;
         return false;
     }
 

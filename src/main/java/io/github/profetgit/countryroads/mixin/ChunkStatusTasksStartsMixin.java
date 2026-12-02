@@ -27,7 +27,8 @@ abstract class ChunkStatusTasksStartsMixin {
         if (!level.getServer().getWorldGenSettings().options().generateStructures()) return;
         try {
             RoadNetwork n = io.github.profetgit.countryroads.gen.GenContext.skipRoads() ? null : RoadNetwork.get(level);
-            if (n == null) return;
+            // no camps in this game or world: nothing here reads a plan (waiting for them held a generation thread per chunk)
+            if (n == null || !n.camps.available()) return;
             int cx = chunk.getPos().x(), cz = chunk.getPos().z();
             // the wait cap may let this chunk through before its plans are done: then it gets no camp
             boolean ready = n.plansReady(cx, cz, 80) || io.github.profetgit.countryroads.plan.RoadGate.awaitOrRelease(() -> n.plansReady(cx, cz, 80), chunk.getPos());
@@ -64,7 +65,8 @@ abstract class ChunkStatusTasksStartsMixin {
         if (!(((StructureManagerAccessor) structures).countryroads$level() instanceof ServerLevel level)) return;
         try {
             RoadNetwork n = io.github.profetgit.countryroads.gen.GenContext.skipRoads() ? null : RoadNetwork.get(level);
-            if (n == null) return;
+            // no camps in this game or world: nothing here reads a plan (waiting for them held a generation thread per chunk)
+            if (n == null || !n.camps.available()) return;
             int cx = chunk.getPos().x(), cz = chunk.getPos().z();
             // the wait cap may let this chunk through before its plans are done: then it gets no camp
             boolean ready = n.plansReady(cx, cz, 80) || io.github.profetgit.countryroads.plan.RoadGate.awaitOrRelease(() -> n.plansReady(cx, cz, 80), chunk.getPos());

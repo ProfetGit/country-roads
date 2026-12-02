@@ -22,6 +22,19 @@ abstract class ChunkGateMixin {
     @WrapMethod(method = "apply")
     private CompletableFuture<ChunkAccess> countryroads$gate(WorldGenContext context, StaticCache2D<GenerationChunkHolder> cache, ChunkAccess chunk,
                                                             Operation<CompletableFuture<ChunkAccess>> original) {
+        if (targetStatus() == ChunkStatus.STRUCTURE_STARTS && chunk.getPersistedStatus().isBefore(ChunkStatus.STRUCTURE_STARTS)) {
+            // the camp hook in this step reads plans: hold the step back until they are done instead of a generation thread
+            CompletableFuture<Void> camp = null;
+            try {
+                if (!io.github.profetgit.countryroads.gen.GenContext.skipRoads() && context.level().getServer().getWorldGenSettings().options().generateStructures()) {
+                    GenerationChunkHolder holder = cache.get(chunk.getPos().x(), chunk.getPos().z());
+                    camp = RoadGate.campStep(context.level(), chunk.getPos(), holder == null ? 100_000 : holder.getTicketLevel() + 8);
+                }
+            } catch (Throwable t) {
+                io.github.profetgit.countryroads.CountryRoads.LOG.error("Camp gate failed for chunk {}", chunk.getPos(), t);
+            }
+            return camp == null ? original.call(context, cache, chunk) : camp.thenComposeAsync(v -> original.call(context, cache, chunk), RoadGate.STARTS);
+        }
         ChunkStatus gate = ChunkStatus.FEATURES.getParent();
         boolean fresh = targetStatus() == gate && chunk.getPersistedStatus().isBefore(gate);
         CompletableFuture<ChunkAccess> f = original.call(context, cache, chunk);

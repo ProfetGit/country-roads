@@ -18,7 +18,8 @@ import net.minecraft.world.level.ChunkPos;
  * and a server thread waiting on any of them froze the game. Now a new chunk's CARVERS step (1.21+; the FEATURES step
  * of the chunk and its 8 neighbours needs them at CARVERS) or its FEATURES scheduling (1.20.1) completes only once
  * the masks the road hook reads are ready, and a brand-new chunk's load (1.21+) or STRUCTURE_STARTS scheduling
- * (1.20.1) once the camp hook's plans are: the hooks then find everything done and never block. Same plans and the
+ * (1.20.1) once the camp hook's plans are (chunk systems that never run vanilla's chunk load, as C2ME's: the
+ * STRUCTURE_STARTS step itself, {@link #campStep}): the hooks then find everything done and never block. Same plans and the
  * same painting, so the same roads. -Dcountryroads.blockingWait=true = the old waiting inside the step.
  *
  * <p>The wait cap: when the server thread itself waits for a chunk (a respawn, a portal or a teleport into new ground)
@@ -42,6 +43,8 @@ public final class RoadGate {
     /** A wait older than this is a leftover (its end was never seen), not a server thread still waiting. */
     private static final long STALE_NANOS = TimeUnit.MINUTES.toNanos(10);
     public static final AtomicLong releases = new AtomicLong(), deferredRoads = new AtomicLong(), skippedCamps = new AtomicLong();
+    /** Dev: no new chunk waits for its roads, as if the cap had run out everywhere (tests Retrofit's late painting). */
+    public static final boolean DEFER_ALL = Boolean.getBoolean("countryroads.deferAll");
 
     /** Set while the server stops: every gate opens, and chunks still generating skip their roads (GenContext.skipRoads). */
     public static volatile boolean stopping;
@@ -166,6 +169,10 @@ public final class RoadGate {
      */
     public static CompletableFuture<Void> masks(ServerLevel level, ChunkPos center, int radius, long rank) {
         if (!ON) return null;
+        if (DEFER_ALL && RoadNetwork.get(level) != null) {
+            defer(center.pack());
+            return null;
+        }
         RoadNetwork n = RoadNetwork.get(level);
         if (n == null) return null;
         int side = 2 * radius + 1;
@@ -319,20 +326,65 @@ public final class RoadGate {
         return !CAMPS_OFF.isEmpty() && CAMPS_OFF.contains(pos.pack());
     }
 
+    public static final AtomicLong campHeldNanos = new AtomicLong(), campWaitsCut = new AtomicLong(), campSteps = new AtomicLong();
+    /** Longest a generation thread may wait in {@link #awaitOrRelease} (no gate held the chunk back): then the camp is left out. */
+    private static final long AWAIT_MAX_NANOS = TimeUnit.MILLISECONDS.toNanos(Long.getLong("countryroads.campWaitMs", 500));
+    private static volatile boolean heldNoticed;
+
     /**
-     * Waits until ready says so (true), or gives up while the server thread has been waiting on any chunk longer than
-     * the cap (false). For hooks that have no gate in front of them: under C2ME the brand-new chunk load the camp gate
-     * sits on never runs, so the camp hook blocks on its plans in STRUCTURE_STARTS, and a few such waits hold every
-     * generation thread the chunk the server waits for needs.
+     * Waits until ready says so (true), or gives up (false) while the server thread has been waiting on any chunk longer
+     * than the cap, or after AWAIT_MAX_NANOS. Only reached when no gate held the chunk back (a chunk system that runs
+     * neither vanilla's chunk load nor ChunkStep.apply): a wait here holds a generation thread, and with every thread
+     * of the pool held (C2ME's, in beta.9) no chunk anywhere generates until the plans are done.
      */
     public static boolean awaitOrRelease(java.util.function.BooleanSupplier ready, ChunkPos pos) {
-        while (!ready.getAsBoolean()) {
-            // any capped wait: a camp waiting here holds a generation thread (all of C2ME's, in a test), and the chunk the
-            // server thread waits for may need one of them
-            if (stopping || campOptional(pos) || released(pos.x(), pos.z(), Integer.MAX_VALUE / 2)) return false;
-            java.util.concurrent.locks.LockSupport.parkNanos(25_000_000L);
+        long t0 = System.nanoTime();
+        try {
+            while (!ready.getAsBoolean()) {
+                if (stopping || campOptional(pos) || released(pos.x(), pos.z(), Integer.MAX_VALUE / 2)) return false;
+                if (System.nanoTime() - t0 > AWAIT_MAX_NANOS) {
+                    campWaitsCut.incrementAndGet();
+                    if (!heldNoticed) {
+                        heldNoticed = true;
+                        io.github.profetgit.countryroads.CountryRoads.LOG.info("Chunks generate on threads Country Roads cannot hold them back on ({}): a wayside camp is left"
+                            + " out where its road is not planned within {} ms, so generation never waits on it", Thread.currentThread().getName(), AWAIT_MAX_NANOS / 1_000_000);
+                    }
+                    return false;
+                }
+                java.util.concurrent.locks.LockSupport.parkNanos(25_000_000L);
+            }
+            return true;
+        } finally {
+            campHeldNanos.addAndGet(System.nanoTime() - t0);
         }
-        return true;
+    }
+
+    private static final java.util.concurrent.atomic.AtomicInteger STARTS_THREADS = new java.util.concurrent.atomic.AtomicInteger();
+    /** Runs the STRUCTURE_STARTS steps {@link #campStep} held back, once their plans are done (never a planner or gate thread). */
+    public static final java.util.concurrent.Executor STARTS = java.util.concurrent.Executors.newFixedThreadPool(
+        Math.max(2, Runtime.getRuntime().availableProcessors() / 4), r -> {
+            Thread t = new Thread(r, "CountryRoads-starts-" + STARTS_THREADS.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        });
+
+    /**
+     * The camp gate in front of a new chunk's STRUCTURE_STARTS step itself (ChunkStep.apply), for chunk systems that never
+     * run vanilla's chunk load the {@link #camp} gate sits on (C2ME, Moonrise): done when the step may run, null when it
+     * may run now. Under vanilla the load gate waited already, so the plans are done and this is always null.
+     */
+    public static CompletableFuture<Void> campStep(ServerLevel level, ChunkPos pos, long rank) {
+        if (!ON || stopping || campOptional(pos)) return null;
+        RoadNetwork n = RoadNetwork.get(level);
+        if (n == null) return null;
+        if (!n.camps.available()) {
+            n.askAhead(pos.x(), pos.z(), rank);
+            return null;
+        }
+        if (n.plansReady(pos.x(), pos.z(), 80)) return null;
+        CompletableFuture<Void> g = camp(level, pos, rank);
+        if (g != null) campSteps.incrementAndGet();
+        return g;
     }
 
     public static void campDone(ChunkPos pos, boolean skipped) {
@@ -344,7 +396,12 @@ public final class RoadGate {
     public static CompletableFuture<Void> camp(ServerLevel level, ChunkPos pos, long rank) {
         if (!ON) return null;
         RoadNetwork n = RoadNetwork.get(level);
-        if (n == null || !n.camps.available()) return null;
+        if (n == null || stopping) return null;
+        if (!n.camps.available()) {
+            // nothing to hold the chunk back for, but its roads get planned while it generates
+            n.askAhead(pos.x(), pos.z(), rank);
+            return null;
+        }
         CompletableFuture<Void> f = n.campReady(pos.x(), pos.z(), rank);
         if (f.isDone() || stopping) return null;
         long key = pos.pack();

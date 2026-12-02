@@ -16,25 +16,111 @@ import net.minecraft.world.level.block.state.BlockState;
  * never leaving a floating canopy. Player-placed leaves (persistent) are left alone.
  */
 public final class TreeClear {
-    static final int MAX_LOGS = 160;
+    /** Bigger log groups (a giant modded tree, a grove whose crowns touch) are not felled whole: see {@link #remnants}. */
+    static final int MAX_LOGS = 1024;
+    /** How far from the cut a felled tree may reach: its own crown, not the next tree along. */
+    static final int REACH = 16, BELOW = 8;
 
     private TreeClear() {}
 
+    /** Logs of one painted chunk the felling skipped (trees too big): checked for floating pieces after the paint. */
+    public static final class Cuts {
+        final Set<BlockPos> big = new HashSet<>();
+        final java.util.List<BlockPos> cut = new java.util.ArrayList<>();
+    }
+
+    static boolean wood(BlockState s) {
+        return io.github.profetgit.countryroads.gen.GenContext.woody(s);
+    }
+
     public static void fell(ServerLevel level, BlockPos start) {
+        fell(level, start, null);
+    }
+
+    /**
+     * The whole tree the log at start belongs to, 26-connected (branches dip below their joints and touch diagonally),
+     * within REACH sideways and BELOW down of the cut. A tree that is too big stays; the painter cuts only what is in
+     * the road's way and {@link #remnants} takes what is left floating.
+     */
+    public static void fell(ServerLevel level, BlockPos start, Cuts cuts) {
+        if (cuts != null && cuts.big.contains(start)) {
+            cuts.cut.add(start.immutable());
+            return;
+        }
         Set<BlockPos> logs = new HashSet<>();
         ArrayDeque<BlockPos> todo = new ArrayDeque<>();
-        todo.add(start);
+        todo.add(start.immutable());
         while (!todo.isEmpty() && logs.size() < MAX_LOGS) {
             BlockPos p = todo.poll();
             if (!logs.add(p)) continue;
             for (int dx = -1; dx <= 1; dx++)
-                for (int dy = 0; dy <= 1; dy++)
+                for (int dy = -1; dy <= 1; dy++)
                     for (int dz = -1; dz <= 1; dz++) {
                         BlockPos q = p.offset(dx, dy, dz);
-                        if (!logs.contains(q) && level.getBlockState(q).is(BlockTags.LOGS)) todo.add(q);
+                        if (Math.abs(q.getX() - start.getX()) > REACH || Math.abs(q.getZ() - start.getZ()) > REACH || q.getY() < start.getY() - BELOW) continue;
+                        if (!logs.contains(q) && wood(level.getBlockState(q))) todo.add(q);
                     }
         }
-        if (logs.size() >= MAX_LOGS) return;
+        if (logs.size() >= MAX_LOGS) {
+            if (cuts != null) {
+                cuts.big.addAll(logs);
+                cuts.cut.add(start.immutable());
+            }
+            return;
+        }
+        removeWithLeaves(level, logs);
+    }
+
+    /**
+     * After a road was painted into a finished chunk: the wood left beside each cut through a tree too big to fell that
+     * no longer rests on anything (no block of it stands on solid ground, as the road check counts a floating tree) is
+     * removed with its natural leaves. Returns how many logs went.
+     */
+    public static int remnants(ServerLevel level, Cuts cuts) {
+        if (cuts == null || cuts.cut.isEmpty()) return 0;
+        Set<BlockPos> seen = new HashSet<>();
+        int gone = 0;
+        for (BlockPos c : cuts.cut)
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dz = -1; dz <= 1; dz++) {
+                        BlockPos q = c.offset(dx, dy, dz);
+                        if (seen.contains(q) || !wood(level.getBlockState(q))) continue;
+                        Set<BlockPos> group = new HashSet<>();
+                        if (!floating(level, q, group, seen)) continue;
+                        removeWithLeaves(level, group);
+                        gone += group.size();
+                    }
+        return gone;
+    }
+
+    /** The wood group at start (into group); true when no block of it rests on solid ground or touches a building. */
+    private static boolean floating(ServerLevel level, BlockPos start, Set<BlockPos> group, Set<BlockPos> seen) {
+        ArrayDeque<BlockPos> todo = new ArrayDeque<>();
+        todo.add(start);
+        boolean supported = false;
+        while (!todo.isEmpty()) {
+            BlockPos p = todo.poll();
+            if (!group.add(p)) continue;
+            seen.add(p);
+            if (group.size() > 4 * MAX_LOGS) return false;
+            BlockState below = level.getBlockState(p.below());
+            if (!wood(below) && !below.is(BlockTags.LEAVES) && PaintRules.solid(below)) supported = true;
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dz = -1; dz <= 1; dz++) {
+                        BlockPos q = p.offset(dx, dy, dz);
+                        if (group.contains(q)) continue;
+                        BlockState s = level.getBlockState(q);
+                        if (wood(s)) todo.add(q);
+                        // logs built into planks, walls or fences are a building's beams, not a tree
+                        else if (!s.is(BlockTags.LEAVES) && io.github.profetgit.countryroads.retro.Retrofit.isCrafted(s)) supported = true;
+                    }
+        }
+        return !supported;
+    }
+
+    private static void removeWithLeaves(ServerLevel level, Set<BlockPos> logs) {
         Set<BlockPos> leaves = new HashSet<>();
         for (BlockPos log : logs)
             for (BlockPos q : BlockPos.betweenClosed(log.offset(-4, -2, -4), log.offset(4, 4, 4))) {

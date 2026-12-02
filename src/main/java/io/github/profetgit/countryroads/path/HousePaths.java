@@ -451,7 +451,7 @@ public final class HousePaths {
     }
 
     public static void survey(ServerLevel level, BlockPos stake, ServerPlayer player) {
-        if (!io.github.profetgit.countryroads.Config.get().housePaths) {
+        if (!io.github.profetgit.countryroads.Config.get().housePaths || !io.github.profetgit.countryroads.Config.get().surveyorsStake) {
             note(player, PathNotice.DISABLED);
             return;
         }

@@ -41,6 +41,9 @@ abstract class ChunkStatusTasksMixin {
                 (x, z) -> countryroads$neighbourTop(chunks, x, z), (cx, cz) -> countryroads$painted(chunks, cx, cz));
             else if (network != null && !GenContext.skipRoads() && !io.github.profetgit.countryroads.plan.RoadGate.deferred(chunk.getPos()))
                 io.github.profetgit.countryroads.world.RoadColumns.store(chunk, io.github.profetgit.countryroads.world.RoadColumns.empty());
+            if (io.github.profetgit.countryroads.retro.Retrofit.TRACE)
+                CountryRoads.LOG.info("CR-RT gen {} mask={} on {} stored={} chunk={}@{}", chunk.getPos(), m == null ? "none" : m.any() ? "road" : "empty", Thread.currentThread().getName(),
+                    io.github.profetgit.countryroads.world.RoadColumns.get(chunk) != null, chunk.getClass().getSimpleName(), System.identityHashCode(chunk));
         } catch (Throwable t) {
             CountryRoads.LOG.error("Road painting failed for chunk {}", chunk.getPos(), t);
         } finally {
@@ -117,6 +120,9 @@ abstract class ChunkStatusTasksMixin {
                 (x, z) -> countryroads$neighbourTop((WorldGenRegion) level, x, z), (cx, cz) -> countryroads$painted((WorldGenRegion) level, cx, cz));
             else if (network != null && !GenContext.skipRoads() && !io.github.profetgit.countryroads.plan.RoadGate.deferred(chunk.getPos()))
                 io.github.profetgit.countryroads.world.RoadColumns.store(chunk, io.github.profetgit.countryroads.world.RoadColumns.empty());
+            if (io.github.profetgit.countryroads.retro.Retrofit.TRACE)
+                CountryRoads.LOG.info("CR-RT gen {} mask={} on {} stored={} chunk={}@{}", chunk.getPos(), m == null ? "none" : m.any() ? "road" : "empty", Thread.currentThread().getName(),
+                    io.github.profetgit.countryroads.world.RoadColumns.get(chunk) != null, chunk.getClass().getSimpleName(), System.identityHashCode(chunk));
         } catch (Throwable t) {
             CountryRoads.LOG.error("Road painting failed for chunk {}", chunk.getPos(), t);
         } finally {

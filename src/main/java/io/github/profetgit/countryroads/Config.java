@@ -59,6 +59,8 @@ public final class Config {
     public Gen newWorlds = new Gen();
     /** Chunks generated before the mod was installed get their road the first time they load (never lived-in ones). */
     public boolean roadsInOldChunks = true;
+    /** Off: the Surveyor's Stake has no recipe, is hidden from recipe viewers and the creative menu, and does nothing (it stays registered). */
+    public boolean surveyorsStake = true;
     /** The Surveyor's Stake builds paths from houses to the nearest road. */
     public boolean housePaths = true;
     /** Walking speed bonus on roads, percent (0 to 50). */

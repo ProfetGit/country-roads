@@ -89,6 +89,7 @@ public final class PathBlocks extends SavedData {
     /** A player is about to break a block: false cancels the break (a tracked block is removed here, without drops). */
     public static boolean beforeBreak(net.minecraft.world.level.Level world, net.minecraft.world.entity.player.Player player, BlockPos pos, BlockState state) {
         if (!(world instanceof ServerLevel level) || !(player instanceof ServerPlayer sp)) return true;
+        io.github.profetgit.countryroads.world.RoadColumns.brokenByPlayer(level, pos, state);
         PathBlocks pb = of(level);
         Block mine = pb.blocks.get(pos.asLong());
         if (mine == null) return true;

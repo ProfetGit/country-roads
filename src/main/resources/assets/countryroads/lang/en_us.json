@@ -53,6 +53,8 @@
   "countryroads.config.no_monsters.tip": "Monsters do not spawn on the road surface. Caves under a road are not affected.",
   "countryroads.config.maps": "Roads on maps",
   "countryroads.config.maps.tip": "Roads are drawn as light lines on maps.",
+  "countryroads.config.stake": "Surveyor's Stake",
+  "countryroads.config.stake.tip": "Off: no recipe, hidden from recipe viewers and the creative menu, stakes do nothing. Needs a restart for the creative menu.",
   "countryroads.config.house_paths": "House paths",
   "countryroads.config.house_paths.tip": "The Surveyor's Stake builds a path from your door to the nearest road.",
   "countryroads.config.old_chunks": "Roads in old chunks",

@@ -14,7 +14,7 @@ minecraft {
     runs {
         configureEach {
             workingDir.convention(layout.projectDirectory.dir("run"))
-            args("--mixin.config=$modId.mixins.json", "--mixin.config=$modId.chunkdata.mixins.json")
+            args("--mixin.config=$modId.mixins.json", "--mixin.config=$modId.chunkdata.mixins.json", "--mixin.config=$modId.optional.mixins.json")
         }
         register("client") {
             args("--username", "Surveyor")
@@ -46,7 +46,7 @@ tasks.withType<JavaCompile>().configureEach {
 
 tasks.named<Jar>("jar") {
     manifest {
-        attributes["MixinConfigs"] = "$modId.mixins.json,$modId.chunkdata.mixins.json"
+        attributes["MixinConfigs"] = "$modId.mixins.json,$modId.chunkdata.mixins.json,$modId.optional.mixins.json"
     }
 }
 

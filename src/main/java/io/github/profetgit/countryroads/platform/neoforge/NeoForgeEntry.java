@@ -82,6 +82,8 @@ public final class NeoForgeEntry {
         bus.addListener(ChunkEvent.Load.class, e -> {
             if (e.getLevel() instanceof ServerLevel level) Retrofit.onLoad(level, e.getChunk(), e.isNewChunk());
         });
+        bus.addListener(net.neoforged.neoforge.event.level.ChunkDataEvent.Save.class, e -> io.github.profetgit.countryroads.world.ChunkDataHooks.saved(e.getChunk(), e.getData()));
+        bus.addListener(net.neoforged.neoforge.event.level.ChunkDataEvent.Load.class, e -> io.github.profetgit.countryroads.world.ChunkDataHooks.loaded(e.getChunk(), e.getData()));
         bus.addListener(ServerStoppingEvent.class, e -> CountryRoads.serverStopping(e.getServer()));
         bus.addListener(ServerStoppedEvent.class, e -> CountryRoads.serverStopped(e.getServer()));
         bus.addListener(OnDatapackSyncEvent.class, e -> {
@@ -120,7 +122,7 @@ public final class NeoForgeEntry {
     }
 
     private static void tabs(BuildCreativeModeTabContentsEvent event) {
-        if (event.getTabKey().equals(CreativeModeTabs.TOOLS_AND_UTILITIES)) event.accept(Stake.ITEM);
+        if (io.github.profetgit.countryroads.Config.get().surveyorsStake && event.getTabKey().equals(CreativeModeTabs.TOOLS_AND_UTILITIES)) event.accept(Stake.ITEM);
     }
 }
 *///?}

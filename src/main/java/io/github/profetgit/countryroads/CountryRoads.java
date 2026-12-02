@@ -81,11 +81,14 @@ public final class CountryRoads {
         current = null;
         io.github.profetgit.countryroads.plan.RoadGate.serverStopping();
         io.github.profetgit.countryroads.world.TerrainSampler.flushAll();
+        io.github.profetgit.countryroads.world.TerrainSampler.closeAll();
         HousePaths.stop();
     }
 
     public static void serverStopped(MinecraftServer server) {
         RoadNetwork.clear();
+        io.github.profetgit.countryroads.world.TerrainSampler.forgetAll();
+        Retrofit.reset();
         Config.worldStopped();
     }
 

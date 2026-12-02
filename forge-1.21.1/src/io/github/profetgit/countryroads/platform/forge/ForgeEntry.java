@@ -89,6 +89,8 @@ public final class ForgeEntry implements Platform {
         bus.addListener((ChunkEvent.Load e) -> {
             if (e.getChunk() instanceof LevelChunk chunk && chunk.getLevel() instanceof ServerLevel level) Retrofit.onLoad(level, chunk, e.isNewChunk());
         });
+        bus.addListener((net.minecraftforge.event.level.ChunkDataEvent.Save e) -> io.github.profetgit.countryroads.world.ChunkDataHooks.saved(e.getChunk(), e.getData()));
+        bus.addListener((net.minecraftforge.event.level.ChunkDataEvent.Load e) -> io.github.profetgit.countryroads.world.ChunkDataHooks.loaded(e.getChunk(), e.getData()));
         bus.addListener((ServerStoppingEvent e) -> CountryRoads.serverStopping(e.getServer()));
         bus.addListener((ServerStoppedEvent e) -> CountryRoads.serverStopped(e.getServer()));
         bus.addListener((OnDatapackSyncEvent e) -> {
@@ -124,7 +126,7 @@ public final class ForgeEntry implements Platform {
     }
 
     private static void tabs(BuildCreativeModeTabContentsEvent event) {
-        if (event.getTabKey().equals(CreativeModeTabs.TOOLS_AND_UTILITIES)) event.accept(Stake.ITEM);
+        if (io.github.profetgit.countryroads.Config.get().surveyorsStake && event.getTabKey().equals(CreativeModeTabs.TOOLS_AND_UTILITIES)) event.accept(Stake.ITEM);
     }
 
     @Override

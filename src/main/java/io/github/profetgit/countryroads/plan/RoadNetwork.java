@@ -170,8 +170,14 @@ public final class RoadNetwork {
         return POOL;
     }
 
+    /** The server stopped: the next world (another one, or this one reopened in the same game) starts clean. */
     public static void clear() {
         NETWORKS.clear();
+    }
+
+    /** This network's world is closing (its sampler refuses samples): failures from now on are that, not errors. */
+    private boolean closing() {
+        return terrain.closed();
     }
 
     /** RNG edges, then the fallback candidates, whose road can come near the region. */
@@ -323,7 +329,7 @@ public final class RoadNetwork {
         CompletableFuture<Edge> prev = fallbackOf.putIfAbsent(e, mine);
         if (prev != null) return prev;
         planRaw(e).thenComposeAsync(p -> p != null ? CompletableFuture.completedFuture((Edge) null) : pickFallback(e), rankedBy(e)).whenComplete((r, err) -> {
-            if (err != null) CountryRoads.LOG.error("Fallback for road {} failed", e, err);
+            if (err != null && !closing()) CountryRoads.LOG.error("Fallback for road {} failed", e, err);
             mine.complete(err != null ? null : r);
         });
         return mine;
@@ -480,6 +486,7 @@ public final class RoadNetwork {
                 }
                 return p;
             } catch (Throwable t) {
+                if (closing()) return null;
                 if (attempt >= 3) {
                     CountryRoads.LOG.error("Planning road {} failed", k, t);
                     failed.incrementAndGet();
@@ -573,7 +580,7 @@ public final class RoadNetwork {
                     asking[0] = was;
                 }
             } catch (Throwable t) {
-                CountryRoads.LOG.warn("Prefetch of region {},{} failed: {}", rx, rz, t.toString());
+                if (!closing()) CountryRoads.LOG.warn("Prefetch of region {},{} failed: {}", rx, rz, t.toString());
             }
         });
     }
@@ -632,7 +639,7 @@ public final class RoadNetwork {
                         return fields ? allDone(pendingNear(cx, cz, 180, rank)) : CompletableFuture.<Void>completedFuture(null);
                     }).whenComplete((v, err) -> one.complete(null));
                 } catch (Throwable t) {
-                    CountryRoads.LOG.warn("Road readiness for chunk {},{} failed: {}", cx, cz, t.toString());
+                    if (!closing()) CountryRoads.LOG.warn("Road readiness for chunk {},{} failed: {}", cx, cz, t.toString());
                     one.complete(null);
                 }
             });
@@ -658,10 +665,26 @@ public final class RoadNetwork {
                 for (int dx = -2; dx <= 2; dx++)
                     for (int dz = -2; dz <= 2; dz++) pendingNear(cx + dx, cz + dz, 80, RANK_URGENT);
             } catch (Throwable t) {
-                CountryRoads.LOG.warn("Urgent plans for chunk {},{} failed: {}", cx, cz, t.toString());
+                if (!closing()) CountryRoads.LOG.warn("Urgent plans for chunk {},{} failed: {}", cx, cz, t.toString());
             }
         });
         return true;
+    }
+
+    /**
+     * Asks for the plans this chunk's road mask will read, at its rank, without waiting for them: called when a new
+     * chunk starts generating, so they are planned while its terrain generates (the mask gate asks again at CARVERS).
+     * Ranked after every chunk that waits for its plans (a wait asks again at its own rank and moves them up).
+     */
+    public void askAhead(int cx, int cz, long rank) {
+        long r = RANK_NONE + Math.max(0, rank);
+        gate(r, () -> {
+            try {
+                pendingNear(cx, cz, 60, r);
+            } catch (Throwable t) {
+                if (!closing()) CountryRoads.LOG.warn("Road plans for chunk {},{} failed: {}", cx, cz, t.toString());
+            }
+        });
     }
 
     /** Completes (never exceptionally) once {@link #campAt} of this chunk would no longer block. */
@@ -744,6 +767,19 @@ public final class RoadNetwork {
         if (masks.size() > 50_000) masks.clear();
         masks.put(key, m);
         return m;
+    }
+
+    /**
+     * Piece boxes of the villages and other predicted structures that reach into this chunk (2 blocks around it): what
+     * worldgen built there, as opposed to a player.
+     */
+    public List<net.minecraft.world.level.levelgen.structure.BoundingBox> worldgenBoxes(int cx, int cz) {
+        List<net.minecraft.world.level.levelgen.structure.BoundingBox> out = new ArrayList<>(structureBoxes(cx, cz));
+        int x0 = (cx << 4) - 2, z0 = (cz << 4) - 2, x1 = (cx << 4) + 17, z1 = (cz << 4) + 17;
+        for (var v : oracle.find(cx - 12, cz - 12, cx + 12, cz + 12))
+            for (var b : oracle.footprint(v).pieces())
+                if (b.maxX() >= x0 && b.minX() <= x1 && b.maxZ() >= z0 && b.minZ() <= z1) out.add(b);
+        return out;
     }
 
     /** Street bands of the villages whose streets can reach this chunk (empty when there are none or the feature is off). */
