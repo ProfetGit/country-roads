@@ -544,7 +544,7 @@ public final class DevCommands {
                 for (Map.Entry<Structure, StructureStart> e : chunk.getAllStarts().entrySet()) {
                     if (!e.getValue().isValid()) continue;
                     Holder<Structure> h = registry.wrapAsHolder(e.getKey());
-                    if (!h.is(net.minecraft.tags.StructureTags.VILLAGE)) continue;
+                    if (!VillageOracle.isVillage(h, Set.of(), oracle.revision())) continue;
                     actual.add(registry.getKey(e.getKey()) + "@" + cx + "," + cz);
                 }
             }

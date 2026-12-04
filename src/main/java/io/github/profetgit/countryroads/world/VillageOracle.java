@@ -10,11 +10,14 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.tags.StructureTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
@@ -71,6 +74,7 @@ public final class VillageOracle {
 
     private final ServerLevel level;
     private final Set<String> extraIds;
+    private final int revision = io.github.profetgit.countryroads.Config.world().revision;
     private final ChunkGenerator generator;
     private final ChunkGeneratorStructureState state;
     private final RandomState randomState;
@@ -86,19 +90,44 @@ public final class VillageOracle {
         this.state = level.getChunkSource().getGeneratorState();
         this.randomState = level.getChunkSource().randomState();
         this.sets = state.possibleStructureSets().stream()
-            .filter(set -> set.value().structures().stream().anyMatch(e -> isVillage(e.structure(), extraIds)))
+            .filter(set -> set.value().structures().stream().anyMatch(e -> isVillage(e.structure(), extraIds, revision)))
             .toList();
         this.sampler = ThreadLocal.withInitial(() -> GenCompat.sampler(randomState));
         this.memo = new ConcurrentHashMap[sets.size()];
         for (int i = 0; i < memo.length; i++) memo[i] = new ConcurrentHashMap<>();
     }
 
-    static boolean isVillage(Holder<Structure> s, Set<String> extraIds) {
+    /** Structures that are always villages (revision 3 on), and never villages (wins over everything); both shipped empty for packs to fill. */
+    static final TagKey<Structure> VILLAGES = TagKey.create(Registries.STRUCTURE, Identifier.fromNamespaceAndPath("countryroads", "villages"));
+    static final TagKey<Structure> NOT_VILLAGES = TagKey.create(Registries.STRUCTURE, Identifier.fromNamespaceAndPath("countryroads", "not_villages"));
+
+    public static boolean isVillage(Holder<Structure> s, Set<String> extraIds, int revision) {
+        if (revision >= 3) {
+            if (s.is(NOT_VILLAGES)) return false;
+            if (s.is(VILLAGES)) return true;
+            boolean listed = s.is(StructureTags.VILLAGE) || s.unwrapKey().map(k -> KNOWN_MODDED.contains(k.identifier().toString()) || extraIds.contains(k.identifier().toString())).orElse(false);
+            // Towns and Towers villages use fluid_springs, an ocean one underground_decoration: only the underground structure step is rejected
+            if (listed) return s.value().step() != GenerationStep.Decoration.UNDERGROUND_STRUCTURES;
+            return nameRule(s) && s.value().step() == GenerationStep.Decoration.SURFACE_STRUCTURES;
+        }
         if (s.is(StructureTags.VILLAGE)) return true;
         return s.unwrapKey().map(k -> {
             String id = k.identifier().toString();
             return KNOWN_MODDED.contains(id) || extraIds.contains(id);
         }).orElse(false);
+    }
+
+    /** A surface-step structure of any type (mods use their own) whose name says village or town (its id path, not the mod's name), unless it says ruin, remnant, abandoned or hall. */
+    static boolean nameRule(Holder<Structure> s) {
+        return s.unwrapKey().map(k -> {
+            String path = k.identifier().getPath();
+            return (path.contains("village") || path.contains("town"))
+                && !(path.contains("ruin") || path.contains("remnant") || path.contains("abandon") || path.contains("hall"));
+        }).orElse(false);
+    }
+
+    public int revision() {
+        return revision;
     }
 
     public int setCount() {
@@ -266,7 +295,7 @@ public final class VillageOracle {
         var ctx = GenCompat.context(level, generator, sampler.get(), randomState, state.getLevelSeed(), c, structure.biomes()::contains);
         var stub = FastHeights.with(() -> structure.findValidGenerationPoint(ctx));
         if (stub.isEmpty()) return null;
-        if (!isVillage(entry.structure(), extraIds)) return Optional.empty();
+        if (!isVillage(entry.structure(), extraIds, revision)) return Optional.empty();
         Identifier id = entry.structure().unwrapKey().map(k -> k.identifier()).orElse(Identifier.withDefaultNamespace("unknown"));
         return Optional.of(new Village(id, c, stub.get().position()));
     }

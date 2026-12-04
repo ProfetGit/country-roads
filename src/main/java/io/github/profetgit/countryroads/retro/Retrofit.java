@@ -64,6 +64,8 @@ public final class Retrofit {
     /** The server stopped: nothing queued for its world carries over to the next one opened in the same game. */
     public static void reset() {
         epoch++;
+        PARTIAL.clear();
+        REVISIT.clear();
         RoadColumns.forget();
         PENDING.clear();
         READY.clear();
@@ -71,6 +73,12 @@ public final class Retrofit {
 
     public static void onLoad(ServerLevel level, LevelChunk chunk, boolean generated) {
         ChunkPos pos = chunk.getPos();
+        if (!PARTIAL.isEmpty())
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dz = -1; dz <= 1; dz++) {
+                    long k = ChunkPos.pack(pos.x() + dx, pos.z() + dz);
+                    if ((dx | dz) != 0 && PARTIAL.containsKey(k)) REVISIT.add(k);
+                }
         RoadColumns.loaded(chunk);
         // a chunk the wait cap let generate before its roads were planned is painted like an old one, setting or not
         boolean deferred = io.github.profetgit.countryroads.plan.RoadGate.deferred(pos);
@@ -127,6 +135,18 @@ public final class Retrofit {
     public static void tick() {
         if (paused) return;
         long until = System.nanoTime() + BUDGET_NANOS;
+        if (!REVISIT.isEmpty()) {
+            var it = REVISIT.iterator();
+            while (it.hasNext() && System.nanoTime() < until) {
+                long k = it.next();
+                it.remove();
+                Partial pa = PARTIAL.get(k);
+                if (pa == null) continue;
+                int cx = ChunkPos.getX(k), cz = ChunkPos.getZ(k);
+                leavesCleared += io.github.profetgit.countryroads.paint.TreeClear.orphanLeaves(pa.level(), cx, cz, pa.minY());
+                if (allNear(pa.level(), cx, cz)) PARTIAL.remove(k);
+            }
+        }
         Job j;
         while (System.nanoTime() < until && (j = READY.poll()) != null) {
             PENDING.remove(j.pos.pack());
@@ -136,6 +156,18 @@ public final class Retrofit {
                 CountryRoads.LOG.error("Road retrofit failed for {}", j.pos, t);
             }
         }
+    }
+
+    /** Painted chunks whose leaf cleanup had a neighbour missing: done again once the neighbour loads. */
+    private record Partial(ServerLevel level, int minY) {}
+    private static final ConcurrentHashMap<Long, Partial> PARTIAL = new ConcurrentHashMap<>();
+    private static final Set<Long> REVISIT = ConcurrentHashMap.newKeySet();
+
+    private static boolean allNear(ServerLevel level, int cx, int cz) {
+        for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++)
+                if (level.getChunkSource().getChunkNow(cx + dx, cz + dz) == null) return false;
+        return true;
     }
 
     private static void apply(Job j) {
@@ -155,7 +187,12 @@ public final class Retrofit {
                 RoadPainter.paint(canvas, j.mask, cols);
                 painted++;
                 logsCleared += io.github.profetgit.countryroads.paint.TreeClear.remnants(j.level, canvas.cuts());
-                leavesCleared += io.github.profetgit.countryroads.paint.TreeClear.orphanLeaves(j.level, j.pos.x(), j.pos.z(), lowestShaped(j.mask, chunk));
+                int minY = lowestShaped(j.mask, chunk);
+                leavesCleared += io.github.profetgit.countryroads.paint.TreeClear.orphanLeaves(j.level, j.pos.x(), j.pos.z(), minY);
+                if (!allNear(j.level, j.pos.x(), j.pos.z())) {
+                    if (PARTIAL.size() > 50_000) PARTIAL.clear();
+                    PARTIAL.put(j.pos.pack(), new Partial(j.level, minY));
+                }
             }
         }
         if (!lived && !j.streets.isEmpty()) streetsPainted += io.github.profetgit.countryroads.paint.StreetPainter.paint(Canvas.live(j.level, chunk), j.streets, j.pos.x(), j.pos.z(), cols);

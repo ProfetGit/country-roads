@@ -27,7 +27,7 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
-import net.neoforged.neoforge.event.server.ServerStartingEvent;
+import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
@@ -56,7 +56,7 @@ public final class NeoForgeEntry {
         PathNotice.SEND = PacketDistributor::sendToPlayer;
 
         var bus = NeoForge.EVENT_BUS;
-        bus.addListener(ServerStartingEvent.class, e -> CountryRoads.serverStarting(e.getServer()));
+        bus.addListener(ServerAboutToStartEvent.class, e -> CountryRoads.serverStarting(e.getServer()));
         bus.addListener(RegisterCommandsEvent.class, e -> CountryRoads.commands(e.getDispatcher()));
         bus.addListener(EntityJoinLevelEvent.class, e -> {
             if (e.getLevel() instanceof ServerLevel level && PathBlocks.droppedItem(e.getEntity(), level)) e.setCanceled(true);

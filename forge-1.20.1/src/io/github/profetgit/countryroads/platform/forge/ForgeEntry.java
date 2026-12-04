@@ -28,7 +28,7 @@ import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.event.level.ChunkEvent;
-import net.minecraftforge.event.server.ServerStartingEvent;
+import net.minecraftforge.event.server.ServerAboutToStartEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -65,7 +65,7 @@ public final class ForgeEntry implements Platform {
         PathNotice.SEND = (p, n) -> channel.send(PacketDistributor.PLAYER.with(() -> p), n);
 
         IEventBus bus = MinecraftForge.EVENT_BUS;
-        bus.addListener((ServerStartingEvent e) -> CountryRoads.serverStarting(e.getServer()));
+        bus.addListener((ServerAboutToStartEvent e) -> CountryRoads.serverStarting(e.getServer()));
         bus.addListener((RegisterCommandsEvent e) -> CountryRoads.commands(e.getDispatcher()));
         bus.addListener((EntityJoinLevelEvent e) -> {
             if (e.getLevel() instanceof ServerLevel level && PathBlocks.droppedItem(e.getEntity(), level)) e.setCanceled(true);

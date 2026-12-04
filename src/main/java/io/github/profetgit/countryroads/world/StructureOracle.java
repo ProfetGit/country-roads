@@ -46,7 +46,7 @@ public final class StructureOracle {
         this.randomState = level.getChunkSource().randomState();
         this.sets = state.possibleStructureSets().stream()
             .filter(set -> set.value().placement() instanceof RandomSpreadStructurePlacement)
-            .filter(set -> set.value().structures().stream().anyMatch(e -> wanted(e.structure(), villageExtras)))
+            .filter(set -> set.value().structures().stream().anyMatch(e -> wanted(e.structure(), villageExtras, revision)))
             .toList();
         this.sampler = ThreadLocal.withInitial(() -> GenCompat.sampler(randomState));
         this.memo = new ConcurrentHashMap[sets.size()];
@@ -55,6 +55,7 @@ public final class StructureOracle {
     }
 
     private final Set<String> extras;
+    private final int revision = io.github.profetgit.countryroads.Config.world().revision;
 
     static boolean surface(Holder<Structure> s) {
         return s.value().step() == GenerationStep.Decoration.SURFACE_STRUCTURES;
@@ -64,8 +65,8 @@ public final class StructureOracle {
         return s.unwrapKey().map(k -> k.identifier().getPath().contains("mineshaft")).orElse(false);
     }
 
-    static boolean wanted(Holder<Structure> s, Set<String> villageExtras) {
-        return !VillageOracle.isVillage(s, villageExtras) && (surface(s) || mineshaft(s));
+    static boolean wanted(Holder<Structure> s, Set<String> villageExtras, int revision) {
+        return !VillageOracle.isVillage(s, villageExtras, revision) && (surface(s) || mineshaft(s));
     }
 
     public List<String> setNames() {
@@ -144,7 +145,7 @@ public final class StructureOracle {
     /** null when this option fails (try the next); empty when a structure we ignore wins the chunk. */
     private List<Site> tryGenerate(StructureSet.StructureSelectionEntry entry, ChunkPos c) {
         Structure structure = entry.structure().value();
-        boolean want = wanted(entry.structure(), extras);
+        boolean want = wanted(entry.structure(), extras, revision);
         List<BoundingBox> boxes = VillageOracle.jigsaw(() -> {
             var ctx = GenCompat.context(level, generator, sampler.get(), randomState, state.getLevelSeed(), c, structure.biomes()::contains);
             var stub = structure.findValidGenerationPoint(ctx);

@@ -25,7 +25,7 @@ import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.event.level.ChunkEvent;
-import net.minecraftforge.event.server.ServerStartingEvent;
+import net.minecraftforge.event.server.ServerAboutToStartEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -51,7 +51,7 @@ public final class ForgeEntry {
         PathNotice.CAN_SEND = p -> p.connection != null && channel.isRemotePresent(p.connection.getConnection());
         PathNotice.SEND = (p, n) -> channel.send(n, PacketDistributor.PLAYER.with(p));
 
-        ServerStartingEvent.BUS.addListener(e -> CountryRoads.serverStarting(e.getServer()));
+        ServerAboutToStartEvent.BUS.addListener(e -> CountryRoads.serverStarting(e.getServer()));
         RegisterCommandsEvent.BUS.addListener(e -> CountryRoads.commands(e.getDispatcher()));
         EntityJoinLevelEvent.BUS.addListener(e -> e.getLevel() instanceof ServerLevel level && PathBlocks.droppedItem(e.getEntity(), level));
         BlockEvent.BreakEvent.BUS.addListener(e -> e.getPlayer() != null && e.getLevel() instanceof ServerLevel level

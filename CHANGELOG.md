@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-beta.11
+
+- NeoForge and Forge: Country Roads now sets up a world before the world starts loading, as it always did on Fabric and Quilt. Before, the area around spawn generated before the set-up ran. That had two effects. A world reopened in the same game (leave, then rejoin) got no roads in its spawn area. A world made with an older version got its new roads planned by the newer rules, so a new road could fail to meet the old one, or a bridge could end halfway across a river.
+- Roads painted in after their chunks generated (when the game could not wait, or in old chunks) now also clear the leaves of trees they cut next to chunks that were not loaded yet. Those leaves are cleared once the chunk next to them loads. Before, those crowns stayed in the air.
+- Dungeon, trial chamber and other underground structures that mods add to the village list are no longer treated as villages: roads no longer head for a village that is under the ground and vanish. Villages and towns from mods that leave them off the village list now get roads too, when their name says village or town (Terralith's fortified villages, most Cobbletowns towns); for any other, use the list below.
+- New lists for pack makers: put a structure in `countryroads:villages` to make roads visit it, or in `countryroads:not_villages` to keep roads away from it as a village. Both start empty.
+- Roads in every world generate as before, except that new worlds skip the underground "villages" above; worlds made with an older version keep exactly the roads they have.
+
 ## 1.0.0-beta.10
 
 - Works with Lithium, Canary and Radium again: beta.9 stopped the game from starting with them, or froze it while loading the world (on Fabric, NeoForge and Forge alike; also through Sinytra Connector). Checked with Lithium on 26.3, 26.2 and 1.21.1, Canary on 1.20.1, in the Craftoria modpack (500+ mods) with Lithium added and in Craft to Exile 2 (330 mods, Radium). The speed-up beta.9 brought for respawning in new ground keeps working with them.
