@@ -76,7 +76,7 @@ final class PropPlanner {
         double aStart = arc[Math.min(p.connA, n - 1)], aEnd = arc[Math.max(0, n - 1 - p.connB)];
         // farm props near each village
         for (int end = 0; end < 2; end++) {
-            if (unit(31 + end) >= Math.min(1.0, 0.3 * density)) continue;
+            if (unit(31 + end) >= Math.min(1.0, 0.3 * density) || (end == 0 ? p.edge.a() : p.edge.b()).destination()) continue;
             int prop = unit(41 + end) < 0.4 ? Props.HAY_CART : Props.HAY_BALES;
             int side = unit(51 + end) < 0.5 ? 1 : -1, start = (int) (unit(61 + end) * 34);
             boolean done = false;

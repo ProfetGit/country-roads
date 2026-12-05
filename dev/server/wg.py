@@ -46,6 +46,7 @@ def main() -> int:
     ap.add_argument("--name", default="wg")
     ap.add_argument("--keep", action="store_true", help="keep the world from the last run of this name")
     ap.add_argument("--mods", nargs="*", default=[])
+    ap.add_argument("--datapack", action="append", default=[], help="zip or folder copied into world/datapacks before boot, repeatable")
     ap.add_argument("--jar", help="this Country Roads jar instead of the build's")
     ap.add_argument("--loader", default="fabric", choices=ms.ALL_LOADERS, help="server loader (Quilt runs the Fabric jar)")
     ap.add_argument("--level-type", default="", help="server.properties level-type, e.g. ultraterraforged:ultraterraforged")
@@ -66,6 +67,9 @@ def main() -> int:
     (work / "mods").mkdir(parents=True)
     (work / "tmp").mkdir(exist_ok=True)
     (work / "eula.txt").write_text("eula=true\n")
+    for d in map(Path, a.datapack):
+        (work / "world" / "datapacks").mkdir(parents=True, exist_ok=True)
+        (shutil.copytree if d.is_dir() else shutil.copy)(d, work / "world" / "datapacks" / d.name)
     if a.config:
         (work / "config").mkdir(exist_ok=True)
         shutil.copy(a.config, work / "config" / "countryroads.json")

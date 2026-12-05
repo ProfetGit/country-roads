@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0-beta.16
+
+- Roads to other places: modpack and data pack makers can list structures in the new `countryroads:destinations` tag (a dungeon entrance, a tower, an outpost). Each listed surface structure gets one branch road from its nearest village (up to 1200 blocks), ending just outside it, with a signpost naming it. The list is empty by default, so nothing changes until a pack fills it.
+- MCA Reborn: when MCA sets up a village where the road signs already name one, the village takes the name on the signs, so signs and MCA's village name agree. Villages MCA already had, and names you give a village yourself, are kept. Setting `mcaVillageNames` in `config/countryroads.json` turns it off.
+- These two apply to worlds made with this version or later. Older worlds keep exactly the roads and names they have.
+- Cobblemon Additions and Cobbletowns villages get roads (since 1.0.0-beta.11, in worlds made with it or later); checked again with the real mods.
+
 ## 1.0.0-beta.15
 
 - Village Railways: roads no longer break the railway lines. Where a road meets a line, the rails and the block under them stay as they are, so the road simply crosses the track. Before, parts of the track could turn into road, bank or bridge stone.

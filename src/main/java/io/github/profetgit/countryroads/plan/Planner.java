@@ -53,14 +53,14 @@ public final class Planner {
     }
 
     /** Coarse router cells within the route's ellipse that a predicted surface structure (plus AVOID_MARGIN) reaches into. */
-    private it.unimi.dsi.fastutil.longs.LongOpenHashSet avoidCells(int[] ja, int[] jb, double ellipse) {
+    private it.unimi.dsi.fastutil.longs.LongOpenHashSet avoidCells(int[] ja, int[] jb, double ellipse, List<BoundingBox> own) {
         var out = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
         if (structures == null) return out;
         double mx = (ja[0] + jb[0]) / 2.0, mz = (ja[1] + jb[1]) / 2.0;
         double half = (Math.hypot(jb[0] - ja[0], jb[1] - ja[1]) * ellipse + 4 * Router.CELL) / 2 + Router.CELL;
         int c0x = (int) Math.floor((mx - half) / 16), c0z = (int) Math.floor((mz - half) / 16), c1x = (int) Math.floor((mx + half) / 16), c1z = (int) Math.floor((mz + half) / 16);
         for (var s : structures.find(c0x - 2, c0z - 2, c1x + 2, c1z + 2, true)) {
-            if (!s.route()) continue;
+            if (!s.route() || s.boxes().stream().anyMatch(own::contains)) continue;
             for (BoundingBox b : s.boxes())
                 for (int i = Math.floorDiv(b.minX() - AVOID_MARGIN, Router.CELL); i <= Math.floorDiv(b.maxX() + AVOID_MARGIN, Router.CELL); i++)
                     for (int j = Math.floorDiv(b.minZ() - AVOID_MARGIN, Router.CELL); j <= Math.floorDiv(b.maxZ() + AVOID_MARGIN, Router.CELL); j++)
@@ -119,7 +119,8 @@ public final class Planner {
     private EdgePlan plan(Edge e, List<EdgePlan> trunkPlans, boolean dryDocks, boolean[] picked) {
         long t0 = System.nanoTime();
         VillageOracle.Footprint fa = oracle.footprint(e.a()), fb = oracle.footprint(e.b());
-        int[] ja = joinPoint(fa, e.a(), e.b()), jb = joinPoint(fb, e.b(), e.a());
+        int[] ja = e.a().destination() ? destinationJoin(fa, e.b()) : joinPoint(fa, e.a(), e.b());
+        int[] jb = e.b().destination() ? destinationJoin(fb, e.a()) : joinPoint(fb, e.b(), e.a());
         List<Trunk> trunks = new ArrayList<>();
         for (EdgePlan t : trunkPlans) {
             VillageOracle.Village shared = t.edge.a().equals(e.a()) || t.edge.a().equals(e.b()) ? t.edge.a() : t.edge.b();
@@ -134,14 +135,14 @@ public final class Planner {
         if (trunkA != null) ja = new int[]{(int) Math.floor(trunkA.p.x[trunkA.end()]), (int) Math.floor(trunkA.p.z[trunkA.end()])};
         if (trunkB != null) jb = new int[]{(int) Math.floor(trunkB.p.x[trunkB.end()]), (int) Math.floor(trunkB.p.z[trunkB.end()])};
         Docking.Connector ca = null, cb = null;
-        if (trunkA == null) {
+        if (trunkA == null && !e.a().destination()) {
             ca = Docking.connect(fa, e.b().pos().getX(), e.b().pos().getZ(), dryDocks ? terrain : null);
             if (ca == null && !fa.bands().isEmpty())
                 io.github.profetgit.countryroads.CountryRoads.LOG.info("CR-DOCK-MISS village " + e.a().pos().toShortString() + " bands=" + fa.bands().size() + " pieces=" + fa.pieces().size() + " toward " + e.b().pos().toShortString());
             if (ca != null) ja = new int[]{ca.exitX(), ca.exitZ()};
             picked[0] |= ca != null && ca.dryPick();
         }
-        if (trunkB == null) {
+        if (trunkB == null && !e.b().destination()) {
             cb = Docking.connect(fb, e.a().pos().getX(), e.a().pos().getZ(), dryDocks ? terrain : null);
             if (cb == null && !fb.bands().isEmpty())
                 io.github.profetgit.countryroads.CountryRoads.LOG.info("CR-DOCK-MISS village " + e.b().pos().toShortString() + " bands=" + fb.bands().size() + " pieces=" + fb.pieces().size() + " toward " + e.a().pos().toShortString());
@@ -152,7 +153,10 @@ public final class Planner {
         for (Trunk t : trunks)
             for (int i = 0; i < t.p.length(); i += 4)
                 trunkCells.add(Router.cellKey(Math.floorDiv((int) t.p.x[i], Router.CELL), Math.floorDiv((int) t.p.z[i], Router.CELL)));
-        it.unimi.dsi.fastutil.longs.LongOpenHashSet avoid = avoidCells(ja, jb, ellipse(e.length()));
+        List<BoundingBox> own = new ArrayList<>();
+        if (e.a().destination()) own.addAll(fa.pieces());
+        if (e.b().destination()) own.addAll(fb.pieces());
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet avoid = avoidCells(ja, jb, ellipse(e.length()), own);
         int gi = Math.floorDiv(jb[0], Router.CELL), gj = Math.floorDiv(jb[1], Router.CELL);
         var goal = terrain.sample(gi * Router.CELL + Router.CELL / 2, gj * Router.CELL + Router.CELL / 2);
         if (goal.ocean() && goal.wet() && (gi != Math.floorDiv(ja[0], Router.CELL) || gj != Math.floorDiv(ja[1], Router.CELL)))
@@ -467,8 +471,8 @@ public final class Planner {
                 worst = Math.max(worst, kind[k] != EdgePlan.GROUND ? 99 : Math.round(Math.abs(y[k] - ground[k])));
             plan.earth[i] = (byte) Math.min(99, worst);
         }
-        plan.nameA = NameGen.name(e.a().key(), Palette.surface(terrain.biome(e.a().pos().getX(), e.a().pos().getY(), e.a().pos().getZ())));
-        plan.nameB = NameGen.name(e.b().key(), Palette.surface(terrain.biome(e.b().pos().getX(), e.b().pos().getY(), e.b().pos().getZ())));
+        plan.nameA = endName(e.a());
+        plan.nameB = endName(e.b());
         decorate(plan);
         for (int[] jt : joins) {
             // junction signpost where this road leaves a shared stretch: its destination that way, the other village back
@@ -921,12 +925,14 @@ public final class Planner {
         signEither(p, a + 4, 1, p.nameB, dist, p.nameA);
         signEither(p, n - 1 - b - 4, -1, p.nameA, dist, p.nameB);
         for (int k = 1; k <= 3; k++) {
-            post(p, a + 10 * k, 1, k % 2 == 0 ? 1 : -1, EdgePlan.LAMP, "", "", "");
-            post(p, n - 1 - b - 10 * k, -1, k % 2 == 0 ? 1 : -1, EdgePlan.LAMP, "", "", "");
+            // a destination is no village: no lamps or orchard on its end
+            if (!p.edge.a().destination()) post(p, a + 10 * k, 1, k % 2 == 0 ? 1 : -1, EdgePlan.LAMP, "", "", "");
+            if (!p.edge.b().destination()) post(p, n - 1 - b - 10 * k, -1, k % 2 == 0 ? 1 : -1, EdgePlan.LAMP, "", "", "");
         }
         // orchard verge: a few blossoming fruit trees on one side of the last stretch into each village
         long oh = p.edge.seed() ^ 0x0C4A2DL;
         for (int end = 0; end < 2; end++) {
+            if ((end == 0 ? p.edge.a() : p.edge.b()).destination()) continue;
             int side = ((oh >>> (end + 5)) & 1) == 0 ? 1 : -1;
             for (int k = 0; k < 4; k++) {
                 int i = 14 + 9 * k + (int) ((oh >>> (8 + k * 4 + end * 16)) & 3);
@@ -1051,6 +1057,47 @@ public final class Planner {
         for (int[] cell : c.cells()) pts.add(new double[]{cell[0] + 0.5, cell[1] + 0.5});
         for (int k = 0; k < 2; k++) pts = chaikin(pts);
         return resample(pts, 1.0);
+    }
+
+    /** The name a signpost gives this end: the village's name, or a destination's structure name ("Pillager Outpost"). */
+    String endName(VillageOracle.Village v) {
+        if (v.destination()) return structureName(v.structure());
+        return NameGen.name(v.key(), Palette.surface(terrain.biome(v.pos().getX(), v.pos().getY(), v.pos().getZ())));
+    }
+
+    static String structureName(net.minecraft.resources.Identifier id) {
+        String path = id.getPath();
+        path = path.substring(path.lastIndexOf('/') + 1);
+        StringBuilder b = new StringBuilder();
+        for (String w : path.split("_")) {
+            if (w.isEmpty()) continue;
+            if (b.length() > 0) b.append(' ');
+            b.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
+        }
+        String out = b.toString();
+        return out.length() > 15 && out.contains(" ") ? out.substring(out.lastIndexOf(' ') + 1) : out;
+    }
+
+    /**
+     * Where a branch road ends at a destination: just outside its piece boxes on the side facing the village (the
+     * router keeps AVOID_MARGIN off other structures; this one it may reach).
+     */
+    static int[] destinationJoin(VillageOracle.Footprint f, VillageOracle.Village other) {
+        int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        for (BoundingBox b : f.pieces()) {
+            minX = Math.min(minX, b.minX());
+            minZ = Math.min(minZ, b.minZ());
+            maxX = Math.max(maxX, b.maxX());
+            maxZ = Math.max(maxZ, b.maxZ());
+        }
+        int ox = other.pos().getX(), oz = other.pos().getZ();
+        double cx = (minX + maxX) / 2.0, cz = (minZ + maxZ) / 2.0, dx = ox - cx, dz = oz - cz;
+        double len = Math.max(1e-6, Math.hypot(dx, dz));
+        // leave along the line to the village: the first point that is AVOID_MARGIN + 2 outside the box
+        double tx = dx == 0 ? Double.MAX_VALUE : ((dx > 0 ? maxX : minX) - cx) / dx, tz = dz == 0 ? Double.MAX_VALUE : ((dz > 0 ? maxZ : minZ) - cz) / dz;
+        double t = Math.min(tx, tz);
+        int out = AVOID_MARGIN + 2;
+        return new int[]{(int) Math.round(cx + dx * t + dx / len * out), (int) Math.round(cz + dz * t + dz / len * out)};
     }
 
     /** Outer street of the village toward the other village (centre of that street's box), else the village start. */

@@ -34,9 +34,14 @@ import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement
  * structure sets that contain a village. Thread-safe; results are memoised per candidate chunk.
  */
 public final class VillageOracle {
-    public record Village(Identifier structure, ChunkPos chunk, BlockPos pos) {
+    /** destination: a structure in #countryroads:destinations (revision 4 on), the far end of one branch road, never a village. */
+    public record Village(Identifier structure, ChunkPos chunk, BlockPos pos, boolean destination) {
+        public Village(Identifier structure, ChunkPos chunk, BlockPos pos) {
+            this(structure, chunk, pos, false);
+        }
+
         public long key() {
-            return chunk.pack();
+            return destination ? ~chunk.pack() : chunk.pack();
         }
     }
 
@@ -77,6 +82,7 @@ public final class VillageOracle {
 
     private final ServerLevel level;
     private final Set<String> extraIds;
+    private final boolean destinations;
     private final int revision = io.github.profetgit.countryroads.Config.world().revision;
     private final ChunkGenerator generator;
     private final ChunkGeneratorStructureState state;
@@ -87,13 +93,19 @@ public final class VillageOracle {
 
     @SuppressWarnings("unchecked")
     public VillageOracle(ServerLevel level, Set<String> extraIds) {
+        this(level, extraIds, false);
+    }
+
+    /** destinations: predicts the structures of #countryroads:destinations instead of villages. */
+    public VillageOracle(ServerLevel level, Set<String> extraIds, boolean destinations) {
         this.level = level;
         this.extraIds = Set.copyOf(extraIds);
+        this.destinations = destinations;
         this.generator = level.getChunkSource().getGenerator();
         this.state = level.getChunkSource().getGeneratorState();
         this.randomState = level.getChunkSource().randomState();
         this.sets = state.possibleStructureSets().stream()
-            .filter(set -> set.value().structures().stream().anyMatch(e -> isVillage(e.structure(), extraIds, revision)))
+            .filter(set -> set.value().structures().stream().anyMatch(e -> destinations ? isDestination(e.structure(), extraIds, revision) : isVillage(e.structure(), extraIds, revision)))
             .toList();
         this.sampler = ThreadLocal.withInitial(() -> GenCompat.sampler(randomState));
         this.memo = new ConcurrentHashMap[sets.size()];
@@ -103,6 +115,14 @@ public final class VillageOracle {
     /** Structures that are always villages (revision 3 on), and never villages (wins over everything); both shipped empty for packs to fill. */
     static final TagKey<Structure> VILLAGES = TagKey.create(Registries.STRUCTURE, Identifier.fromNamespaceAndPath("countryroads", "villages"));
     static final TagKey<Structure> NOT_VILLAGES = TagKey.create(Registries.STRUCTURE, Identifier.fromNamespaceAndPath("countryroads", "not_villages"));
+    /** Structures that get one branch road from the nearest village (revision 4 on); shipped empty for packs to fill. */
+    static final TagKey<Structure> DESTINATIONS = TagKey.create(Registries.STRUCTURE, Identifier.fromNamespaceAndPath("countryroads", "destinations"));
+
+    /** A tagged destination that is not a village and not built underground (a road could only end on the ground above it). */
+    public static boolean isDestination(Holder<Structure> s, Set<String> extraIds, int revision) {
+        return revision >= 4 && s.is(DESTINATIONS) && !isVillage(s, extraIds, revision)
+            && s.value().step() != GenerationStep.Decoration.UNDERGROUND_STRUCTURES;
+    }
 
     public static boolean isVillage(Holder<Structure> s, Set<String> extraIds, int revision) {
         if (revision >= 3) {
@@ -319,9 +339,9 @@ public final class VillageOracle {
         var ctx = GenCompat.context(level, generator, sampler.get(), randomState, state.getLevelSeed(), c, structure.biomes()::contains);
         var stub = FastHeights.with(() -> structure.findValidGenerationPoint(ctx));
         if (stub.isEmpty()) return null;
-        if (!isVillage(entry.structure(), extraIds, revision)) return Optional.empty();
+        if (destinations ? !isDestination(entry.structure(), extraIds, revision) : !isVillage(entry.structure(), extraIds, revision)) return Optional.empty();
         if (revision >= 3 && aloft(level, generator, randomState, stub.get().position())) return Optional.empty();
         Identifier id = entry.structure().unwrapKey().map(k -> k.identifier()).orElse(Identifier.withDefaultNamespace("unknown"));
-        return Optional.of(new Village(id, c, stub.get().position()));
+        return Optional.of(new Village(id, c, stub.get().position(), destinations));
     }
 }

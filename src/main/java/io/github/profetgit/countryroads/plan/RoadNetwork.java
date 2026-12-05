@@ -109,6 +109,11 @@ public final class RoadNetwork {
 
     public final ServerLevel level;
     public final VillageOracle oracle;
+    /** Structures of #countryroads:destinations (revision 4 on), each joined to its nearest village by one branch road; null when none can generate. */
+    public final VillageOracle destinations;
+    /** The farthest a destination's branch road reaches for a village. */
+    public static final int DEST_MAX = Integer.getInteger("countryroads.destMax", RNG_MAX);
+    private final ConcurrentHashMap<VillageOracle.Village, java.util.Optional<Edge>> destEdge = new ConcurrentHashMap<>();
     /** Other structures roads keep out of; null with -Dcountryroads.structures=false (the old behaviour). */
     public final io.github.profetgit.countryroads.world.StructureOracle structures;
     public final TerrainSampler terrain;
@@ -127,6 +132,8 @@ public final class RoadNetwork {
     private RoadNetwork(ServerLevel level) {
         this.level = level;
         this.oracle = new VillageOracle(level, Set.of());
+        VillageOracle d = io.github.profetgit.countryroads.Config.world().revision >= 4 ? new VillageOracle(level, Set.of(), true) : null;
+        this.destinations = d != null && d.setCount() > 0 ? d : null;
         this.terrain = TerrainSampler.shared(level);
         this.camps = new Camps(level, terrain);
         this.planner = new Planner(terrain, oracle, camps);
@@ -177,6 +184,7 @@ public final class RoadNetwork {
         if (e != null) return e;
         List<Edge> out = new ArrayList<>(primaryInRegion(rx, rz));
         if (FALLBACKS) out.addAll(fallbackCandidates(rx, rz));
+        out.addAll(destinationEdges(rx, rz));
         e = List.copyOf(out);
         List<Edge> prev = regionEdges.putIfAbsent(ChunkPos.pack(rx, rz), e);
         return prev != null ? prev : e;
@@ -220,6 +228,7 @@ public final class RoadNetwork {
      * between them, each of which a chunk would have to wait for.
      */
     public boolean isPrimary(Edge e) {
+        if (e.a().destination() || e.b().destination()) return e.equals(destinationEdge(e.a().destination() ? e.a() : e.b()));
         Boolean b = primary.get(e);
         if (b != null) return b;
         long d2 = d2(e.a(), e.b());
@@ -233,6 +242,40 @@ public final class RoadNetwork {
         }
         primary.put(e, r);
         return r;
+    }
+
+    /** The name signposts give this village (or destination). */
+    public String villageName(VillageOracle.Village v) {
+        return planner.endName(v);
+    }
+
+    /** The branch road of a destination: to its nearest village within DEST_MAX (null: none that close). */
+    public Edge destinationEdge(VillageOracle.Village d) {
+        return destEdge.computeIfAbsent(d, k -> {
+            int x = d.pos().getX(), z = d.pos().getZ();
+            VillageOracle.Village best = null;
+            for (var v : oracle.find((x - DEST_MAX) >> 4, (z - DEST_MAX) >> 4, (x + DEST_MAX) >> 4, (z + DEST_MAX) >> 4)) {
+                long dv = d2(d, v);
+                if (dv > (long) DEST_MAX * DEST_MAX) continue;
+                if (best == null || dv < d2(d, best) || dv == d2(d, best) && v.key() < best.key()) best = v;
+            }
+            return java.util.Optional.ofNullable(best == null ? null : Edge.of(d, best));
+        }).orElse(null);
+    }
+
+    /** Branch roads of the destinations whose road can come near the region (after every village road, so their order is unchanged). */
+    private List<Edge> destinationEdges(int rx, int rz) {
+        if (destinations == null) return List.of();
+        int x0 = rx << REGION_SHIFT, z0 = rz << REGION_SHIFT, x1 = x0 + (1 << REGION_SHIFT) - 1, z1 = z0 + (1 << REGION_SHIFT) - 1;
+        int reach = (int) (DEST_MAX * Planner.ELLIPSE) + 64;
+        List<Edge> out = new ArrayList<>();
+        for (var d : destinations.find((x0 - reach) >> 4, (z0 - reach) >> 4, (x1 + reach) >> 4, (z1 + reach) >> 4)) {
+            Edge e = destinationEdge(d);
+            if (e == null) continue;
+            double dd = e.length(), f = Planner.ellipse(dd), minor = dd / 2 * Math.sqrt(f * f - 1) + 32;
+            if (boxSegmentDistance(x0, z0, x1, z1, e) <= minor) out.add(e);
+        }
+        return out;
     }
 
     /** No chain of shorter pairs (within twice the edge's length of its middle) joins the ends: the edge is in the spanning tree. */
@@ -498,7 +541,7 @@ public final class RoadNetwork {
         List<Edge> out = new ArrayList<>();
         java.util.Set<Edge> seen = new java.util.HashSet<>();
         // a fallback may follow RNG roads of any length: those never wait on a fallback, so no cycle
-        boolean anyLength = !isPrimary(e);
+        boolean anyLength = !isPrimary(e) || e.a().destination() || e.b().destination();
         for (VillageOracle.Village v : new VillageOracle.Village[]{e.a(), e.b()}) {
             for (Edge d : primaryInRegion(v.pos().getX() >> REGION_SHIFT, v.pos().getZ() >> REGION_SHIFT)) {
                 if (d.equals(e) || !seen.add(d) || !anyLength && !shorter(d, e)) continue;

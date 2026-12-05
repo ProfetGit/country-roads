@@ -15,7 +15,7 @@ import net.minecraft.world.level.storage.LevelResource;
  */
 public final class Config {
     /** The road generation revision new worlds get (see {@link Gen#revision}). */
-    public static final int REVISION = 3;
+    public static final int REVISION = 4;
 
     /** World generation (fixed per world). */
     public static final class Gen {
@@ -34,7 +34,8 @@ public final class Config {
          * 0: roads may run through outposts, ruined portals and other structures. 1: they go around them. 2: a road
          * joining another meets its height where the two already overlap, and a sharp bend at a bridge end is evened
          * (1.5-block steps). 3: structures on the underground structure step in #minecraft:village (trial chambers, dungeon mods) are not villages, surface
-         * jigsaw structures named village or town are, and the countryroads:villages and not_villages tags apply. An existing world keeps its revision: newer routing there would not meet the roads already
+         * jigsaw structures named village or town are, and the countryroads:villages and not_villages tags apply. 4: structures in #countryroads:destinations get a branch road
+         * from their nearest village, and signposts take MCA Reborn's village names. An existing world keeps its revision: newer routing there would not meet the roads already
          * generated.
          */
         public int revision = REVISION;
@@ -74,6 +75,8 @@ public final class Config {
     public boolean noMonstersOnRoads = true;
     /** Roads drawn as light lines on maps. */
     public boolean roadsOnMaps = true;
+    /** MCA Reborn: a village it makes where a road's signposts already name one takes that name (worlds made with 1.0.0-beta.16 or later). */
+    public boolean mcaVillageNames = true;
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final String NAME = "countryroads.json";

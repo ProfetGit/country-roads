@@ -32,7 +32,7 @@ Open them in Mod Menu on Fabric and Quilt, or from the Mods list on NeoForge and
 
 ![Compatibility](https://raw.githubusercontent.com/ProfetGit/country-roads/main/docs/desc/title-compatibility.webp)
 
-Works with Terralith, Tectonic, Biomes O' Plenty, Geophilic, Dungeons and Taverns, Towns and Towers, Repurposed Structures, Streams Reflowing and UltraTerraForged: modded villages get roads too, modded village streets are left as they are, and roads cross Streams Reflowing's streams on their own timber bridges without damming them. On Fabric and Quilt it requires Fabric API; Mod Menu is optional there, for the settings screen.
+Works with Terralith, Tectonic, Biomes O' Plenty, Geophilic, Dungeons and Taverns, Towns and Towers, Repurposed Structures, Streams Reflowing, UltraTerraForged, Cobblemon Additions, Cobbletowns, Integrated Villages and MCA Reborn: modded villages get roads too, modded village streets are left as they are, and roads cross Streams Reflowing's streams on their own timber bridges without damming them. With MCA Reborn, a village it sets up where the signposts already name one takes the signposts' name (new worlds). On Fabric and Quilt it requires Fabric API; Mod Menu is optional there, for the settings screen.
 
 ![Installation](https://raw.githubusercontent.com/ProfetGit/country-roads/main/docs/desc/title-installation.webp)
 
@@ -42,6 +42,11 @@ Put the jar for your loader in your `mods` folder, for your Minecraft version (2
 
 - Roads appear as chunks generate. Chunks you have already lived in are left alone.
 - The roads are built from ordinary blocks.
+- To take away a road, break it like any block: where you break the block a road is walked on, that spot stops counting as road (no speed bonus, monsters may spawn there again). There is no command that removes a whole road.
+- For data pack and modpack makers, three structure tags (`data/countryroads/tags/worldgen/structure/<name>.json`, `"replace": false`), read in worlds made with 1.0.0-beta.11 or later (destinations: 1.0.0-beta.16 or later):
+  - `countryroads:villages`: these structures count as villages and get roads (for modded villages whose name does not say village or town). Example: `{"replace": false, "values": ["mymod:hamlet"]}`.
+  - `countryroads:not_villages`: these never count as villages (wins over everything).
+  - `countryroads:destinations`: each of these surface structures (a dungeon entrance, a tower, an outpost) gets one branch road from its nearest village up to 1200 blocks away, ending just outside it. It is a dead end, not a way through, and a sign at the junction points to it. Empty by default, so roads stay as they are until a pack fills it. Structures built underground are left out.
 
 ![More from Profet](https://raw.githubusercontent.com/ProfetGit/country-roads/main/docs/desc/title-more-from-profet.webp)
 

@@ -70,6 +70,7 @@ public final class CountryRoads {
         Retrofit.sweep(server);
         Retrofit.tick();
         Prefetch.tick(server);
+        io.github.profetgit.countryroads.compat.McaNames.tick(server);
     }
 
     /** End of a server level's tick. */
@@ -89,6 +90,7 @@ public final class CountryRoads {
         RoadNetwork.clear();
         io.github.profetgit.countryroads.world.TerrainSampler.forgetAll();
         Retrofit.reset();
+        io.github.profetgit.countryroads.compat.McaNames.stopped();
         Config.worldStopped();
     }
 

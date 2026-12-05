@@ -103,6 +103,19 @@ public final class DevCommands {
             .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
             .then(Commands.literal("villages")
                 .then(Commands.argument("radius", IntegerArgumentType.integer(16, 20000)).executes(DevCommands::villages)))
+            .then(Commands.literal("mca")
+                .then(Commands.argument("seconds", IntegerArgumentType.integer(0, 3600)).executes(c -> {
+                    long until = System.currentTimeMillis() + IntegerArgumentType.getInteger(c, "seconds") * 1000L;
+                    var server = c.getSource().getServer();
+                    TASKS.add(() -> {
+                        if (System.currentTimeMillis() < until) return false;
+                        io.github.profetgit.countryroads.compat.McaNames.dump(server);
+                        return true;
+                    });
+                    return 1;
+                })))
+            .then(Commands.literal("destinations")
+                .then(Commands.argument("radius", IntegerArgumentType.integer(16, 8000)).executes(DevCommands::destinations)))
             .then(Commands.literal("oraclecheck")
                 .then(Commands.argument("radius", IntegerArgumentType.integer(16, 4000)).executes(DevCommands::oracleCheck)))
             .then(Commands.literal("pregen")
@@ -513,6 +526,58 @@ public final class DevCommands {
         String line = "CR-VILLAGES sets=" + oracle.setNames() + " found=" + found.size() + " ms=" + ms;
         CountryRoads.LOG.info(line);
         c.getSource().sendSuccess(() -> Component.literal(line), false);
+        return found.size();
+    }
+
+    /** Destinations (#countryroads:destinations) around here, each with its branch road once planned: CR-DEST, CR-DESTSHOT cameras, CR-DESTS. */
+    private static int destinations(CommandContext<CommandSourceStack> c) {
+        ServerLevel level = c.getSource().getLevel();
+        BlockPos at = BlockPos.containing(c.getSource().getPosition());
+        int r = IntegerArgumentType.getInteger(c, "radius") >> 4;
+        var net = io.github.profetgit.countryroads.plan.RoadNetwork.get(level);
+        if (net == null || net.destinations == null) {
+            CountryRoads.LOG.info("CR-DESTS none (revision " + io.github.profetgit.countryroads.Config.world().revision + ", no network or empty tag)");
+            return 0;
+        }
+        var found = net.destinations.find((at.getX() >> 4) - r, (at.getZ() >> 4) - r, (at.getX() >> 4) + r, (at.getZ() >> 4) + r);
+        List<VillageOracle.Village> ds = new java.util.ArrayList<>();
+        List<java.util.concurrent.CompletableFuture<io.github.profetgit.countryroads.plan.EdgePlan>> fs = new java.util.ArrayList<>();
+        int noVillage = 0;
+        for (var d : found) {
+            var e = net.destinationEdge(d);
+            if (e == null) {
+                noVillage++;
+                CountryRoads.LOG.info("CR-DEST " + d.structure() + " at " + d.pos().toShortString() + " no village within " + io.github.profetgit.countryroads.plan.RoadNetwork.DEST_MAX);
+                continue;
+            }
+            ds.add(d);
+            fs.add(net.plan(e));
+        }
+        int nv = noVillage;
+        TASKS.add(() -> {
+            for (var f : fs) if (!f.isDone()) return false;
+            int routed = 0;
+            for (int i = 0; i < ds.size(); i++) {
+                var d = ds.get(i);
+                var p = fs.get(i).getNow(null);
+                var e = net.destinationEdge(d);
+                var v = e.a().equals(d) ? e.b() : e.a();
+                if (p == null) {
+                    CountryRoads.LOG.info("CR-DEST " + d.structure() + " at " + d.pos().toShortString() + " village " + v.pos().toShortString() + " no road");
+                    continue;
+                }
+                routed++;
+                int end = e.a().equals(d) ? 0 : p.length() - 1, in = e.a().equals(d) ? Math.min(p.length() - 1, 30) : Math.max(0, p.length() - 31);
+                double ex = p.x[end], ez = p.z[end], ix = p.x[in], iz = p.z[in];
+                double dx = d.pos().getX() - ix, dz = d.pos().getZ() - iz;
+                float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+                CountryRoads.LOG.info("CR-DEST " + d.structure() + " at " + d.pos().toShortString() + " village " + v.pos().toShortString()
+                    + " len=" + p.length() + " end=" + Math.round(ex) + "," + Math.round(ez) + " y=" + Math.round(p.y[end]) + " signs=" + p.decor.stream().filter(x -> x.type() == io.github.profetgit.countryroads.plan.EdgePlan.SIGN).count());
+                CountryRoads.LOG.info("CR-DESTSHOT " + Math.round(ix) + " " + Math.round(p.y[in] + 14) + " " + Math.round(iz) + " " + Math.round(yaw) + " 25 dest" + i);
+            }
+            CountryRoads.LOG.info("CR-DESTS found=" + found.size() + " routed=" + routed + " noVillage=" + nv + " sets=" + net.destinations.setNames());
+            return true;
+        });
         return found.size();
     }
 
