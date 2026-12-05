@@ -292,7 +292,9 @@ public final class GenContext {
             boolean was = c.bypass;
             c.bypass = true;
             BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
-            for (int k = c.tn - 1; k >= 0; k--) level.setBlock(p.set(c.tpos[k]), c.tprev[k], Block.UPDATE_CLIENTS);
+            io.github.profetgit.countryroads.world.RoadColumns.own(() -> {
+                for (int k = c.tn - 1; k >= 0; k--) level.setBlock(p.set(c.tpos[k]), c.tprev[k], Block.UPDATE_CLIENTS);
+            });
             c.bypass = was;
             c.undone++;
             UNDONE.incrementAndGet();

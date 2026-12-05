@@ -111,12 +111,12 @@ public interface Canvas {
             public void set(BlockPos pos, BlockState state) {
                 if (PaintRules.keepsRail(this, pos, state)) return;
                 // clients see it and connecting blocks shape themselves; no neighbour physics (no falling sand, no drops)
-                level.setBlock(pos, state, Block.UPDATE_CLIENTS | (PaintRules.connects(state) ? Block.UPDATE_NEIGHBORS : Block.UPDATE_KNOWN_SHAPE));
+                io.github.profetgit.countryroads.world.RoadColumns.own(() -> level.setBlock(pos, state, Block.UPDATE_CLIENTS | (PaintRules.connects(state) ? Block.UPDATE_NEIGHBORS : Block.UPDATE_KNOWN_SHAPE)));
             }
 
             public void setExact(BlockPos pos, BlockState state) {
                 if (PaintRules.keepsRail(this, pos, state)) return;
-                level.setBlock(pos, state, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+                io.github.profetgit.countryroads.world.RoadColumns.own(() -> level.setBlock(pos, state, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE));
             }
 
             public void blockEntity(BlockEntity be) {

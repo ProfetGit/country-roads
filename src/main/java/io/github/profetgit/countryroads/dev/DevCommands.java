@@ -114,6 +114,8 @@ public final class DevCommands {
                     });
                     return 1;
                 })))
+            .then(Commands.literal("roadgone")
+                .then(Commands.argument("radius", IntegerArgumentType.integer(16, 512)).executes(c -> roadGone(c.getSource(), IntegerArgumentType.getInteger(c, "radius")))))
             .then(Commands.literal("destinations")
                 .then(Commands.argument("radius", IntegerArgumentType.integer(16, 8000)).executes(DevCommands::destinations)))
             .then(Commands.literal("oraclecheck")
@@ -527,6 +529,56 @@ public final class DevCommands {
         CountryRoads.LOG.info(line);
         c.getSource().sendSuccess(() -> Component.literal(line), false);
         return found.size();
+    }
+
+    /**
+     * Removes the walking surface of loaded road columns the ways a player does not: level.setBlock to air (commands,
+     * explosions), chunk.setBlockState to air (WorldEdit), and as controls stone in its place and the block over a column
+     * raised by one. CR-ROADGONE counts how many of each still count as road (removed: 0 expected; controls: all).
+     */
+    private static int roadGone(CommandSourceStack src, int radius) {
+        // queued behind a pregen still running
+        TASKS.add(() -> {
+            roadGoneNow(src, radius);
+            return true;
+        });
+        return 1;
+    }
+
+    private static void roadGoneNow(CommandSourceStack src, int radius) {
+        ServerLevel level = src.getLevel();
+        BlockPos at = BlockPos.containing(src.getPosition());
+        java.util.List<BlockPos> cols = new java.util.ArrayList<>();
+        for (int x = at.getX() - radius; x <= at.getX() + radius; x += 3)
+            for (int z = at.getZ() - radius; z <= at.getZ() + radius; z += 3) {
+                level.getChunk(x >> 4, z >> 4);
+                if (!io.github.profetgit.countryroads.world.RoadColumns.isRoad(level, x, z)) continue;
+                int y = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+                BlockPos p = new BlockPos(x, y, z);
+                if (level.getBlockState(p).getCollisionShape(level, p).isEmpty()) continue;
+                cols.add(p);
+            }
+        int[] still = new int[4], tried = new int[4];
+        for (int i = 0; i < cols.size(); i++) {
+            BlockPos p = cols.get(i);
+            int mode = i % 4;
+            var air = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+            switch (mode) {
+                case 0 -> level.setBlock(p, air, 3);
+                case 1 -> level.getChunkAt(p).setBlockState(p, air, /*? if >=1.21.11 {*/0/*?} else {*//*false*//*?}*/);
+                case 2 -> level.setBlock(p, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), 3);
+                default -> {
+                    level.setBlock(p.above(), net.minecraft.world.level.block.Blocks.DIRT.defaultBlockState(), 3);
+                    level.setBlock(p.above(), air, 3);
+                }
+            }
+            tried[mode]++;
+            if (io.github.profetgit.countryroads.world.RoadColumns.isRoad(level, p.getX(), p.getZ())) still[mode]++;
+        }
+        boolean ok = cols.size() >= 8 && still[0] == 0 && still[1] == 0 && still[2] == tried[2];
+        String line = "CR-ROADGONE " + (ok ? "PASS" : "FAIL") + " setBlockAir=" + still[0] + "/" + tried[0] + " chunkAir=" + still[1] + "/" + tried[1]
+            + " stone(control)=" + still[2] + "/" + tried[2] + " aboveAddedRemoved=" + still[3] + "/" + tried[3];
+        CountryRoads.LOG.info(line);
     }
 
     /** Destinations (#countryroads:destinations) around here, each with its branch road once planned: CR-DEST, CR-DESTSHOT cameras, CR-DESTS. */

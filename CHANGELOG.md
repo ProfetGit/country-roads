@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-beta.17
+
+- A road taken away by anything other than your own hands (explosions, commands like /fill, WorldEdit) now stops counting as road there, as when you break it yourself: no speed bonus, and monsters may spawn there again. Before, those spots kept the speed bonus.
+
 ## 1.0.0-beta.16
 
 - Roads to other places: modpack and data pack makers can list structures in the new `countryroads:destinations` tag (a dungeon entrance, a tower, an outpost). Each listed surface structure gets one branch road from its nearest village (up to 1200 blocks), ending just outside it, with a signpost naming it. The list is empty by default, so nothing changes until a pack fills it.

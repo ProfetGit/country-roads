@@ -604,7 +604,7 @@ public final class HousePaths {
             BlockState now = level.getBlockState(e.pos());
             // a block the player built over the path since stays: only what the path laid (or what was dug out of it) goes back
             if (e.laid() != null && !now.isAir() && now.getBlock() != e.laid().getBlock()) continue;
-            level.setBlock(e.pos(), e.state(), EXACT);
+            io.github.profetgit.countryroads.world.RoadColumns.own(() -> level.setBlock(e.pos(), e.state(), EXACT));
             blocks.forget(e.pos());
         }
         HousePathIndex index = HousePathIndex.of(level);
@@ -1073,7 +1073,9 @@ public final class HousePaths {
                 if (!near) floating++;
             }
         }
-        for (int i = pd.journal.size() - 1; i >= 0; i--) level.setBlock(pd.journal.get(i).pos(), pd.journal.get(i).state(), EXACT);
+        io.github.profetgit.countryroads.world.RoadColumns.own(() -> {
+            for (int i = pd.journal.size() - 1; i >= 0; i--) level.setBlock(pd.journal.get(i).pos(), pd.journal.get(i).state(), EXACT);
+        });
         int notBack = 0;
         for (var e : before.entrySet()) if (level.getBlockState(e.getKey()) != e.getValue()) notBack++;
         return "CR-KITTREE " + (planted && left == 0 && floating == 0 && notBack == 0 ? "PASS" : "FAIL") + " planted=" + planted + " birchLogsLeftInFootprint=" + left
@@ -1204,7 +1206,7 @@ public final class HousePaths {
         BlockState from = level.getBlockState(pos);
         if (from == to) return;
         be.journal.add(new PathData.Entry(pos.immutable(), from, to));
-        level.setBlock(pos, to, EXACT);
+        io.github.profetgit.countryroads.world.RoadColumns.own(() -> level.setBlock(pos, to, EXACT));
         PathBlocks.of(level).put(pos, to, free);
     }
 

@@ -129,8 +129,10 @@ public final class TreeClear {
                     && s.getValue(LeavesBlock.DISTANCE) <= 6) leaves.add(q.immutable());
             }
         int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
-        for (BlockPos q : leaves) level.setBlock(q, Blocks.AIR.defaultBlockState(), flags);
-        for (BlockPos q : logs) level.setBlock(q, Blocks.AIR.defaultBlockState(), flags);
+        io.github.profetgit.countryroads.world.RoadColumns.own(() -> {
+            for (BlockPos q : leaves) level.setBlock(q, Blocks.AIR.defaultBlockState(), flags);
+            for (BlockPos q : logs) level.setBlock(q, Blocks.AIR.defaultBlockState(), flags);
+        });
     }
 
     /**
@@ -191,7 +193,7 @@ public final class TreeClear {
             int x = BlockPos.getX(k), z = BlockPos.getZ(k);
             if (x < bx - 6 || x > bx + 21 || z < bz - 6 || z > bz + 21) continue;
             if (nearMissing(near, cx, cz, x, z)) continue;
-            level.setBlock(p.set(x, BlockPos.getY(k), z), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            io.github.profetgit.countryroads.world.RoadColumns.own(() -> level.setBlock(p.set(x, BlockPos.getY(k), z), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
             removed++;
         }
         return removed;

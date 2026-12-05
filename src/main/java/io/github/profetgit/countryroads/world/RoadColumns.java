@@ -70,6 +70,44 @@ public record RoadColumns(long[] bits) {
         return true;
     }
 
+    /** Our own writes into loaded chunks (late paint, tree clearing, house paths): they never unmark a column. */
+    private static final ThreadLocal<int[]> OWN = ThreadLocal.withInitial(() -> new int[1]);
+
+    public static void own(Runnable writes) {
+        int[] d = OWN.get();
+        d[0]++;
+        try {
+            writes.run();
+        } finally {
+            d[0]--;
+        }
+    }
+
+    /**
+     * A block changed in a loaded chunk by anything (explosion, command, WorldEdit, piston): when the road surface was
+     * removed (a solid block gone, nothing solid left in its place or above it) the column stops counting as road, as
+     * when a player breaks it. Logs, leaves and mushroom blocks over a road are not its surface.
+     */
+    public static void changed(net.minecraft.server.level.ServerLevel level, LevelChunk chunk, net.minecraft.core.BlockPos pos,
+                               net.minecraft.world.level.block.state.BlockState old, net.minecraft.world.level.block.state.BlockState now) {
+        if (OWN.get()[0] > 0 || store == null) return;
+        RoadColumns r = store.get(chunk);
+        if (r == null || !r.road(pos.getX() & 15, pos.getZ() & 15)) return;
+        if (old.getCollisionShape(level, pos).isEmpty() || !now.getCollisionShape(level, pos).isEmpty() || treePart(old)) return;
+        net.minecraft.core.BlockPos up = pos.above();
+        net.minecraft.world.level.block.state.BlockState above = level.getBlockState(up);
+        if (!above.getCollisionShape(level, up).isEmpty() && !above.is(net.minecraft.world.level.block.Blocks.SNOW)) return;
+        RoadColumns copy = new RoadColumns(Arrays.copyOf(r.bits, 8));
+        copy.unset(pos.getX() & 15, pos.getZ() & 15);
+        store.set(chunk, copy);
+        chunk.markUnsaved();
+    }
+
+    static boolean treePart(net.minecraft.world.level.block.state.BlockState s) {
+        return s.is(net.minecraft.tags.BlockTags.LOGS) || s.is(net.minecraft.tags.BlockTags.LEAVES)
+            || s.getBlock() instanceof net.minecraft.world.level.block.HugeMushroomBlock;
+    }
+
     public boolean road(int lx, int lz) {
         int i = (lz << 4) | lx;
         return bits.length >= 4 && (bits[i >> 6] & (1L << (i & 63))) != 0;
