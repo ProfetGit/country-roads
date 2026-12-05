@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.0.0-beta.15
+
+- Village Railways: roads no longer break the railway lines. Where a road meets a line, the rails and the block under them stay as they are, so the road simply crosses the track. Before, parts of the track could turn into road, bank or bridge stone.
+- Worlds without railways keep exactly the roads they have.
+
+## 1.0.0-beta.14
+
+- Dynamic Waters: Realistic Flowing Rivers: roads no longer cut its flowing rivers in half or stand high above them. Where a road meets one of its rivers it now fords it or crosses on a deck or boardwalk, the way it already did for Streams Reflowing, and the river keeps flowing under it.
+- Worlds without Dynamic Waters or Streams Reflowing keep exactly the roads they have.
+
+## 1.0.0-beta.13
+
+- Less lag in big modpacks (Tectonic, Distant Horizons, Chunky and the like): inside the game, Country Roads now uses fewer background workers and gives them the lowest priority, so they no longer compete with the game's own drawing while new land loads. Before, on a 24-thread PC they could keep around 36 threads busy next to the other mods' own.
+- New setting "Background threads" (automatic by default; takes effect after restarting the game). Dedicated servers keep their old worker counts, and roads generate exactly as before.
+
+## 1.0.0-beta.12
+
+- Integrated Villages: with its default setting (vanilla villages off) roads no longer lead to villages that never appear. Before, Country Roads still counted the plain vanilla villages (and Terralith's fortified ones) that Integrated Villages cancels, so roads were planned toward empty ground.
+- Integrated Villages: the floating airship villages get no roads (before, roads ran to the ground under them or gave up at the sea).
+- Integrated Villages: roads now meet the village streets (paths) of its villages and join them, as they do in vanilla villages; before, most of its villages were reached only through a door or not at all.
+- Cobbletowns: the city of Cherrygrove gets roads like the other towns. Ruined cities from other mods still do not.
+- Worlds made with an older version and worlds without these mods keep exactly the roads they have.
+
 ## 1.0.0-beta.11
 
 - NeoForge and Forge: Country Roads now sets up a world before the world starts loading, as it always did on Fabric and Quilt. Before, the area around spawn generated before the set-up ran. That had two effects. A world reopened in the same game (leave, then rejoin) got no roads in its spawn area. A world made with an older version got its new roads planned by the newer rules, so a new road could fail to meet the old one, or a bridge could end halfway across a river.

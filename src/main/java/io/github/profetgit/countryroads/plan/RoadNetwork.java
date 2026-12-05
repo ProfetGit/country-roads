@@ -40,7 +40,7 @@ public final class RoadNetwork {
     private static final int REGION_SHIFT = 9;
     private static final Map<ServerLevel, RoadNetwork> NETWORKS = new ConcurrentHashMap<>();
     private static final AtomicInteger THREADS = new AtomicInteger();
-    public static final int PLAN_THREADS = Integer.getInteger("countryroads.planThreads", Math.max(2, Runtime.getRuntime().availableProcessors() / 2));
+    public static final int PLAN_THREADS = io.github.profetgit.countryroads.plan.Workers.planners();
     /**
      * Planner pool, most urgent work first (first-come let far requests and speculation queue ahead of the chunks
      * around a player). Lower rank first: {@link #RANK_URGENT} for chunks the server thread waits on, then the ticket
@@ -53,12 +53,7 @@ public final class RoadNetwork {
             : new java.util.concurrent.PriorityBlockingQueue<Runnable>(64, (a, b) -> {
                 int c = Long.compare(Ranked.rank(a), Ranked.rank(b));
                 return c != 0 ? c : Long.compare(Ranked.seq(a), Ranked.seq(b));
-            }), r -> {
-            Thread t = new Thread(r, "CountryRoads-planner-" + THREADS.incrementAndGet());
-            t.setDaemon(true);
-            t.setPriority(Thread.NORM_PRIORITY - 1);
-            return t;
-        });
+            }), Workers.factory(() -> "CountryRoads-planner-" + THREADS.incrementAndGet()));
     static final long RANK_NONE = 100_000, RANK_PREFETCH = 1_000_000;
     private static final AtomicLong SEQ = new AtomicLong();
     /** Rank of the request this thread is making (plan() and the dependencies it pulls in inherit it). */
@@ -81,11 +76,7 @@ public final class RoadNetwork {
         new java.util.concurrent.PriorityBlockingQueue<Runnable>(64, (a, b) -> {
             int c = Long.compare(Ranked.rank(a), Ranked.rank(b));
             return c != 0 ? c : Long.compare(Ranked.seq(a), Ranked.seq(b));
-        }), r -> {
-            Thread t = new Thread(r, "CountryRoads-gate-" + THREADS.incrementAndGet());
-            t.setDaemon(true);
-            return t;
-        });
+        }), Workers.factory(() -> "CountryRoads-gate-" + THREADS.incrementAndGet()));
 
     private static void gate(long rank, Runnable r) {
         GATES.execute(new Ranked(rank, SEQ.incrementAndGet(), r));

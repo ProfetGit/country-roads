@@ -64,6 +64,8 @@ public final class Config {
     public boolean surveyorsStake = true;
     /** The Surveyor's Stake builds paths from houses to the nearest road. */
     public boolean housePaths = true;
+    /** Threads for planning roads and sampling terrain in the background, each; 0 = automatic (fewer inside the game, more on a server). Read when the game starts. */
+    public int backgroundThreads = 0;
     /** Walking speed bonus on roads, percent (0 to 50). */
     public int playerSpeed = 20;
     /** Speed bonus for horses, donkeys, mules and camels on roads, percent (0 to 50). */
@@ -109,6 +111,7 @@ public final class Config {
         newWorlds.clamp();
         playerSpeed = Math.clamp(playerSpeed, 0, 50);
         mountSpeed = Math.clamp(mountSpeed, 0, 50);
+        backgroundThreads = Math.clamp(backgroundThreads, 0, 16);
     }
 
     public static synchronized void save() {

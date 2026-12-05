@@ -72,6 +72,9 @@ public final class VillageOracle {
         "ctov:village_plains", "ctov:village_desert", "ctov:village_savanna", "ctov:village_snowy", "ctov:village_taiga",
         "towns_and_towers:village_badlands", "towns_and_towers:village_jungle", "towns_and_towers:village_swamp");
 
+    /** Towns whose id does not say village or town (revision 3 on); a bare "city" rule would take Repurposed Structures' ruined cities. */
+    public static final Set<String> KNOWN_TOWNS = Set.of("cobbletowns:cherrygrove_city");
+
     private final ServerLevel level;
     private final Set<String> extraIds;
     private final int revision = io.github.profetgit.countryroads.Config.world().revision;
@@ -105,7 +108,7 @@ public final class VillageOracle {
         if (revision >= 3) {
             if (s.is(NOT_VILLAGES)) return false;
             if (s.is(VILLAGES)) return true;
-            boolean listed = s.is(StructureTags.VILLAGE) || s.unwrapKey().map(k -> KNOWN_MODDED.contains(k.identifier().toString()) || extraIds.contains(k.identifier().toString())).orElse(false);
+            boolean listed = s.is(StructureTags.VILLAGE) || s.unwrapKey().map(k -> KNOWN_MODDED.contains(k.identifier().toString()) || KNOWN_TOWNS.contains(k.identifier().toString()) || extraIds.contains(k.identifier().toString())).orElse(false);
             // Towns and Towers villages use fluid_springs, an ocean one underground_decoration: only the underground structure step is rejected
             if (listed) return s.value().step() != GenerationStep.Decoration.UNDERGROUND_STRUCTURES;
             return nameRule(s) && s.value().step() == GenerationStep.Decoration.SURFACE_STRUCTURES;
@@ -126,6 +129,15 @@ public final class VillageOracle {
         }).orElse(false);
     }
 
+    /** Further above the ground than this, a start is a floating structure (Integrated Villages' airship villages): nobody walks to it. */
+    public static final int ALOFT = 30;
+
+    /** A structure start well above the surface at its own x/z. */
+    public static boolean aloft(ServerLevel level, ChunkGenerator generator, RandomState randomState, BlockPos pos) {
+        int ground = FastHeights.with(() -> generator.getBaseHeight(pos.getX(), pos.getZ(), net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE_WG, level, randomState));
+        return pos.getY() > ground + ALOFT;
+    }
+
     public int revision() {
         return revision;
     }
@@ -140,11 +152,7 @@ public final class VillageOracle {
 
     /** Placement checks of one find() (villages, and StructureOracle's) run here in parallel (each is a pure function of seed and chunk); they never wait on a plan. */
     static final java.util.concurrent.ExecutorService SCAN = java.util.concurrent.Executors.newFixedThreadPool(
-        Integer.getInteger("countryroads.scanThreads", Math.max(1, Runtime.getRuntime().availableProcessors() / 2)), r -> {
-            Thread t = new Thread(r, "CountryRoads-scan");
-            t.setDaemon(true);
-            return t;
-        });
+        io.github.profetgit.countryroads.plan.Workers.scanners(), io.github.profetgit.countryroads.plan.Workers.factory("CountryRoads-scan"));
 
     /** Villages whose start chunk lies in [minCx..maxCx] x [minCz..maxCz], sorted by chunk. */
     public List<Village> find(int minCx, int minCz, int maxCx, int maxCz) {
@@ -228,7 +236,7 @@ public final class VillageOracle {
                     if (p instanceof PoolElementStructurePiece pe) {
                         allPieces.add(pe);
                         String el = pe.getElement().toString();
-                        boolean street = isStreet(pe, el);
+                        boolean street = isStreet(pe, el, revision);
                         if (street) streets.add(p.getBoundingBox());
                         if (street || el.contains("/terminators/")) bandPieces.add(pe);
                         else others.add(p.getBoundingBox());
@@ -255,6 +263,21 @@ public final class VillageOracle {
         if (!(pe.getElement() instanceof net.minecraft.world.level.levelgen.structure.pools.SinglePoolElement single)) return false;
         return ((io.github.profetgit.countryroads.mixin.SinglePoolElementAccessor) single).countryroads$processors().unwrapKey()
             .map(k -> k.identifier().getPath().contains("street")).orElse(false);
+    }
+
+    private static final java.util.regex.Pattern PATH_LEAF = java.util.regex.Pattern.compile(
+        "(?:^|_)(?:path(?:_?\\d+|_large\\d*|_end\\d*|_corner|_tjunction|_xjunction|_tc)?|intersection\\d*)$");
+
+    /** From revision 3: also Integrated Villages' street pieces, which sit in "/path/" pools beside its houses (path_house1, path_well): only the street-shaped names count. */
+    public static boolean isStreet(PoolElementStructurePiece pe, String element, int revision) {
+        if (isStreet(pe, element)) return true;
+        if (revision < 3) return false;
+        int i = element.lastIndexOf("/path/");
+        if (i < 0) return false;
+        String leaf = element.substring(i + 6);
+        int end = leaf.indexOf(']');
+        if (end >= 0) leaf = leaf.substring(0, end);
+        return leaf.indexOf('/') < 0 && PATH_LEAF.matcher(leaf).find();
     }
 
     private Optional<Village> at(int setIndex, ChunkPos c) {
@@ -291,11 +314,13 @@ public final class VillageOracle {
 
     /** null when this option fails (try the next); empty when a non-village structure wins the chunk. */
     private Optional<Village> tryGenerate(StructureSet.StructureSelectionEntry entry, ChunkPos c) {
+        if (io.github.profetgit.countryroads.compat.IntegratedVillages.cancels(entry.structure(), revision)) return null;
         Structure structure = entry.structure().value();
         var ctx = GenCompat.context(level, generator, sampler.get(), randomState, state.getLevelSeed(), c, structure.biomes()::contains);
         var stub = FastHeights.with(() -> structure.findValidGenerationPoint(ctx));
         if (stub.isEmpty()) return null;
         if (!isVillage(entry.structure(), extraIds, revision)) return Optional.empty();
+        if (revision >= 3 && aloft(level, generator, randomState, stub.get().position())) return Optional.empty();
         Identifier id = entry.structure().unwrapKey().map(k -> k.identifier()).orElse(Identifier.withDefaultNamespace("unknown"));
         return Optional.of(new Village(id, c, stub.get().position()));
     }

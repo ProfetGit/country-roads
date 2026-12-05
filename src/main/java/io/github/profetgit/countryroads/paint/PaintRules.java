@@ -8,6 +8,32 @@ import net.minecraft.world.level.block.state.BlockState;
 public final class PaintRules {
     private PaintRules() {}
 
+    /** Only with a railway mod (Village Railways): vanilla mineshaft rails in a road cut are still cleared, as before. */
+    static final boolean RAILWAYS = io.github.profetgit.countryroads.CountryRoads.modLoaded.test("village_railways")
+        || Boolean.getBoolean("countryroads.keepRails");
+    public static final java.util.concurrent.atomic.AtomicLong RAIL_SKIPS = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.Set<Long> RAIL_COLUMNS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * A rail, the block under one, or a solid block laid straight over one (another mod's railway laid before the painter runs) is never written: a road
+     * crossing a line becomes a level crossing. True means skip the write.
+     */
+    static boolean keepsRail(Canvas canvas, net.minecraft.core.BlockPos pos, BlockState state) {
+        if (!RAILWAYS) return false;
+        BlockState old = canvas.get(pos);
+        if (old == state || state.is(BlockTags.RAILS)) return false;
+        if (!old.is(BlockTags.RAILS) && !canvas.get(pos.above()).is(BlockTags.RAILS)
+            && (state.isAir() || !canvas.get(pos.below()).is(BlockTags.RAILS))) return false;
+        RAIL_SKIPS.incrementAndGet();
+        if (RAIL_COLUMNS.size() < 400 && RAIL_COLUMNS.add(((long) pos.getX() << 32) ^ (pos.getZ() & 0xFFFFFFFFL)))
+            io.github.profetgit.countryroads.CountryRoads.LOG.info("CR-RAIL kept " + pos.toShortString() + " " + old + " (wanted " + state + ")");
+        return true;
+    }
+
+    public static int railColumns() {
+        return RAIL_COLUMNS.size();
+    }
+
     public static boolean solid(BlockState s) {
         return !s.isAir() && s.isSolid() && !stalk(s);
     }

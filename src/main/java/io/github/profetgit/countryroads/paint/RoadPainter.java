@@ -788,7 +788,10 @@ public final class RoadPainter {
                 int top = (int) Math.floor(m.surface(i));
                 int wy = streamWater((m.cx << 4) + lx, (m.cz << 4) + lz, top);
                 if (wy == StreamsReflowing.NONE || wy > top) continue;
-                pts.computeIfAbsent(p, k -> new java.util.ArrayList<>()).add(new float[]{m.s[i], wy < top ? 1 : 0, wy});
+                // water at the road block over more water (a deep river carved after the plan) is not a ford: the road
+                // block would stand on a pillar in the channel and dam it
+                boolean deep = wy == top && StreamsReflowing.isWater(get((m.cx << 4) + lx, top - 1, (m.cz << 4) + lz).getFluidState());
+                pts.computeIfAbsent(p, k -> new java.util.ArrayList<>()).add(new float[]{m.s[i], wy < top || deep ? 1 : 0, wy});
             }
         for (var e : range.entrySet()) {
             EdgePlan p = e.getKey();

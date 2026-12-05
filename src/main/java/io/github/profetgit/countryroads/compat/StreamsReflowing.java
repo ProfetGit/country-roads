@@ -6,8 +6,8 @@ import io.github.profetgit.countryroads.plan.RoadNetwork;
 import io.github.profetgit.countryroads.world.TerrainSampler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.material.FluidState;
-import net.minecraft.world.level.material.Fluids;
 
 /**
  * Streams Reflowing (mod id {@code streamsreflowing}) carves streams and lakes into the land before our FEATURES paint,
@@ -16,6 +16,8 @@ import net.minecraft.world.level.material.Fluids;
  * purpose: the mod's licence forbids reading its code, so this only compares the world's blocks with the noise column
  * (water the noise column does not have, or above its water level). Off without the mod: worlds without it paint
  * exactly as before. {@code -Dcountryroads.streamCompat=false} turns it off for tests.
+ * Dynamic Waters: Realistic Flowing Rivers (mod id {@code dynamicwaters}, 1.21.1) carves its rivers during the terrain
+ * stage, also where the planner cannot see them, so it switches the same paint-time crossing code on.
  */
 public final class StreamsReflowing {
     private StreamsReflowing() {}
@@ -23,7 +25,7 @@ public final class StreamsReflowing {
     public static final int NONE = Integer.MIN_VALUE;
 
     public static final boolean ON = !"false".equals(System.getProperty("countryroads.streamCompat"))
-        && CountryRoads.modLoaded.test("streamsreflowing");
+        && (CountryRoads.modLoaded.test("streamsreflowing") || CountryRoads.modLoaded.test("dynamicwaters"));
 
     /**
      * Y of the topmost water in this column between lo and hi when it is a stream's (water the noise column does not
@@ -62,8 +64,8 @@ public final class StreamsReflowing {
             + (n == null ? "" : " sample=" + n.terrain.sample(x, z));
     }
 
-    private static boolean isWater(FluidState f) {
-        return f.is(Fluids.WATER) || f.is(Fluids.FLOWING_WATER);
+    public static boolean isWater(FluidState f) {
+        return f.is(FluidTags.WATER);
     }
 
     private static boolean unplanned(Canvas canvas, int x, int y, int z) {

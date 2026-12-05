@@ -144,6 +144,7 @@ public final class StructureOracle {
 
     /** null when this option fails (try the next); empty when a structure we ignore wins the chunk. */
     private List<Site> tryGenerate(StructureSet.StructureSelectionEntry entry, ChunkPos c) {
+        if (io.github.profetgit.countryroads.compat.IntegratedVillages.cancels(entry.structure(), revision)) return null;
         Structure structure = entry.structure().value();
         boolean want = wanted(entry.structure(), extras, revision);
         List<BoundingBox> boxes = VillageOracle.jigsaw(() -> {
@@ -151,6 +152,7 @@ public final class StructureOracle {
             var stub = structure.findValidGenerationPoint(ctx);
             if (stub.isEmpty()) return null;
             if (!want) return List.<BoundingBox>of();
+            if (revision >= 3 && VillageOracle.aloft(level, generator, randomState, stub.get().position())) return List.<BoundingBox>of();
             List<BoundingBox> b = new ArrayList<>();
             for (StructurePiece p : stub.get().getPiecesBuilder().build().pieces()) b.add(p.getBoundingBox());
             return b;

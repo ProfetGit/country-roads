@@ -18,6 +18,7 @@ import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 public final class NeoForgeClientEntry {
     public NeoForgeClientEntry(IEventBus modBus, ModContainer container) {
         PathNotice.RECEIVE = CountryRoadsClient::receive;
+        io.github.profetgit.countryroads.plan.Workers.inClient = true;
         modBus.addListener(RegisterGuiLayersEvent.class, event -> event.registerAbove(VanillaGuiLayers.CROSSHAIR,
             Identifier.fromNamespaceAndPath(CountryRoads.ID, "path_card"), CountryRoadsClient::drawHud));
         container.registerExtensionPoint(IConfigScreenFactory.class, (mod, parent) -> new ConfigScreen(parent));

@@ -17,6 +17,7 @@ final class ForgeClient {
 
     static void register(FMLJavaModLoadingContext context) {
         PathNotice.RECEIVE = CountryRoadsClient::receive;
+        io.github.profetgit.countryroads.plan.Workers.inClient = true;
         AddGuiOverlayLayersEvent.BUS.addListener(
             event -> event.getLayeredDraw().add(Identifier.fromNamespaceAndPath(CountryRoads.ID, "path_card"), CountryRoadsClient::drawHud));
         context.registerExtensionPoint(ConfigScreenHandler.ConfigScreenFactory.class,

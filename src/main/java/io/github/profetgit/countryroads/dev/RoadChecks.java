@@ -137,7 +137,7 @@ final class RoadChecks {
         int[] a = area(src, radius);
         int total = a[2] * a[2];
         int[] next = {0};
-        long[] cols = {0}, bad = {0}, breaks = {0}, steps = {0}, skipped = {0}, floating = {0}, snowyBare = {0}, lanternPairs = {0};
+        long[] cols = {0}, bad = {0}, breaks = {0}, steps = {0}, skipped = {0}, floating = {0}, snowyBare = {0}, lanternPairs = {0}, railsInRoad = {0};
         Set<String> examples = new LinkedHashSet<>();
         MessageDigest sha;
         try {
@@ -169,6 +169,7 @@ final class RoadChecks {
                     for (int y = ft - 3; y <= ft + 14; y++) {
                         BlockState st = chunk.getBlockState(pos.set(fx, y, fz));
                         if (st.isAir()) continue;
+                        if (st.is(BlockTags.RAILS)) railsInRoad[0]++;
                         if (st.is(Blocks.LANTERN)) {
                             // two lanterns side by side (any of the 26 neighbours) are never wanted
                             boolean pair = false;
@@ -249,6 +250,8 @@ final class RoadChecks {
                         // ...and a road column on that bridge's rail line carries its stringer and fence or post
                         if (!ok && io.github.profetgit.countryroads.compat.StreamsReflowing.ON && surf.is(BlockTags.LOGS)
                             && (above.is(BlockTags.FENCES) || above.is(BlockTags.LOGS)) && bridgeNear(level, pos, x, top, z)) ok = true;
+                        // another mod's railway the painter left alone: a level crossing
+                        if (!ok && (surf.is(BlockTags.RAILS) || above.is(BlockTags.RAILS) || chunk.getBlockState(pos.set(x, top - 1, z)).is(BlockTags.RAILS))) ok = true;
                         if (!ok) {
                             bad[0]++;
                             if (examples.size() < 6) examples.add(x + "," + top + "," + z + "=" + surf.getBlock().getDescriptionId() + "/" + above.getBlock().getDescriptionId());
@@ -272,6 +275,7 @@ final class RoadChecks {
             String verdict = cols[0] > 0 && bad[0] == 0 && breaks[0] == 0 && floating[0] == 0 && snowyBare[0] == 0 && lanternPairs[0] == 0
                 && trees.floatingTrees == 0 && trees.floatingMushrooms == 0 && trees.floatingLeaves == 0 && trees.floatingBamboo == 0 && trees.overhangs == 0 ? "PASS" : "FAIL";
             report(src, "CR-CHECK " + verdict + " roadColumns=" + cols[0] + " bad=" + bad[0] + " breaks=" + breaks[0] + " oneBlockSteps=" + steps[0] + " skippedChunks=" + skipped[0] + " floatingPlants=" + floating[0] + " frostyBareGrass=" + snowyBare[0] + " lanternPairs=" + lanternPairs[0]
+                + " railsInRoad=" + railsInRoad[0] + " railWritesKept=" + io.github.profetgit.countryroads.paint.PaintRules.RAIL_SKIPS.get() + " railColumnsKept=" + io.github.profetgit.countryroads.paint.PaintRules.railColumns()
                 + " treesUndone=" + io.github.profetgit.countryroads.gen.GenContext.UNDONE.get() + " floatingTrees=" + trees.floatingTrees + " floatingMushrooms=" + trees.floatingMushrooms + " floatingLeaves=" + trees.floatingLeaves + " floatingBamboo=" + trees.floatingBamboo + " (vanilla loose leaves " + trees.vanillaLeaves + ") overhangs=" + trees.overhangs + " (structure lips " + trees.vanillaLips + ")"
                 + " examples=" + examples);
             report(src, "CR-HASH " + HexFormat.of().formatHex(sha.digest()).substring(0, 16) + " columns=" + cols[0]);

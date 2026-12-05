@@ -150,12 +150,7 @@ public final class TerrainSampler {
 
     /** Background helpers that sample a route's search area ahead of the search. A planner never waits on a queued helper task, only on a column a helper is already computing. */
     private static final java.util.concurrent.ExecutorService HELPERS = java.util.concurrent.Executors.newFixedThreadPool(
-        Integer.getInteger("countryroads.sampleThreads", Math.max(1, Runtime.getRuntime().availableProcessors() / 2)), r -> {
-            Thread t = new Thread(r, "CountryRoads-sampler");
-            t.setDaemon(true);
-            t.setPriority(Thread.MIN_PRIORITY);
-            return t;
-        });
+        io.github.profetgit.countryroads.plan.Workers.samplers(), io.github.profetgit.countryroads.plan.Workers.factory("CountryRoads-sampler"));
     private static final int PREFETCH_TASK = 16;
 
     /** Samples these sparse columns on the helpers, in order, until cancelled; results land in the cache. */

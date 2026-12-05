@@ -16,6 +16,7 @@ final class ForgeClient {
 
     static void register(IEventBus modBus) {
         PathNotice.RECEIVE = CountryRoadsClient::receive;
+        io.github.profetgit.countryroads.plan.Workers.inClient = true;
         modBus.addListener((RegisterGuiOverlaysEvent event) -> event.registerAbove(VanillaGuiOverlay.CROSSHAIR.id(), "path_card",
             (gui, g, partialTick, width, height) -> CountryRoadsClient.drawHud(g, partialTick)));
         ModLoadingContext.get().registerExtensionPoint(ConfigScreenHandler.ConfigScreenFactory.class,

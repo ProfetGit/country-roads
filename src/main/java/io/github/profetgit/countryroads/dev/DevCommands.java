@@ -545,6 +545,9 @@ public final class DevCommands {
                     if (!e.getValue().isValid()) continue;
                     Holder<Structure> h = registry.wrapAsHolder(e.getKey());
                     if (!VillageOracle.isVillage(h, Set.of(), oracle.revision())) continue;
+                    var box = e.getValue().getBoundingBox();
+                    if (oracle.revision() >= 3 && VillageOracle.aloft(level, level.getChunkSource().getGenerator(), level.getChunkSource().randomState(),
+                        new BlockPos(box.minX() + box.getXSpan() / 2, box.minY(), box.minZ() + box.getZSpan() / 2))) continue;
                     actual.add(registry.getKey(e.getKey()) + "@" + cx + "," + cz);
                 }
             }

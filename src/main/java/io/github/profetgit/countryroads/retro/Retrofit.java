@@ -39,11 +39,7 @@ public final class Retrofit {
 
     private static final ConcurrentLinkedQueue<Job> READY = new ConcurrentLinkedQueue<>();
     /** Its own threads: a job waits on road plans, so it must never occupy a planner thread (deadlock). */
-    private static final java.util.concurrent.ExecutorService WAITERS = java.util.concurrent.Executors.newFixedThreadPool(2, r -> {
-        Thread t = new Thread(r, "CountryRoads-retrofit");
-        t.setDaemon(true);
-        return t;
-    });
+    private static final java.util.concurrent.ExecutorService WAITERS = java.util.concurrent.Executors.newFixedThreadPool(2, io.github.profetgit.countryroads.plan.Workers.factory("CountryRoads-retrofit"));
     private static final Set<Long> PENDING = ConcurrentHashMap.newKeySet();
     public static final java.util.Map<String, Integer> craftedSeen = new java.util.concurrent.ConcurrentHashMap<>();
     public static long queued, painted, skippedLivedIn, skippedCrafted, plain, streetsPainted, leavesCleared;

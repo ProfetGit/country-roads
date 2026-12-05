@@ -15,6 +15,7 @@ final class ForgeClient {
 
     static void register(IEventBus modBus) {
         PathNotice.RECEIVE = CountryRoadsClient::receive;
+        io.github.profetgit.countryroads.plan.Workers.inClient = true;
         modBus.addListener((AddGuiOverlayLayersEvent event) -> event.getLayeredDraw().add(
             net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(io.github.profetgit.countryroads.CountryRoads.ID, "path_card"), CountryRoadsClient::drawHud));
         ModLoadingContext.get().registerExtensionPoint(ConfigScreenHandler.ConfigScreenFactory.class,

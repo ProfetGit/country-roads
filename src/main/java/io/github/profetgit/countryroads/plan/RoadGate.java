@@ -362,11 +362,7 @@ public final class RoadGate {
     private static final java.util.concurrent.atomic.AtomicInteger STARTS_THREADS = new java.util.concurrent.atomic.AtomicInteger();
     /** Runs the STRUCTURE_STARTS steps {@link #campStep} held back, once their plans are done (never a planner or gate thread). */
     public static final java.util.concurrent.Executor STARTS = java.util.concurrent.Executors.newFixedThreadPool(
-        Math.max(2, Runtime.getRuntime().availableProcessors() / 4), r -> {
-            Thread t = new Thread(r, "CountryRoads-starts-" + STARTS_THREADS.incrementAndGet());
-            t.setDaemon(true);
-            return t;
-        });
+        Math.max(2, Runtime.getRuntime().availableProcessors() / 4), Workers.factory(() -> "CountryRoads-starts-" + STARTS_THREADS.incrementAndGet()));
 
     /**
      * The camp gate in front of a new chunk's STRUCTURE_STARTS step itself (ChunkStep.apply), for chunk systems that never

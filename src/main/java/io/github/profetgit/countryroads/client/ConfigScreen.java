@@ -51,7 +51,8 @@ public final class ConfigScreen extends OptionsSubScreen {
             bool("maps", c.roadsOnMaps, v -> c.roadsOnMaps = v),
             bool("stake", c.surveyorsStake, v -> c.surveyorsStake = v),
             bool("house_paths", c.housePaths, v -> c.housePaths = v),
-            bool("old_chunks", c.roadsInOldChunks, v -> c.roadsInOldChunks = v));
+            bool("old_chunks", c.roadsInOldChunks, v -> c.roadsInOldChunks = v),
+            threads("threads", c.backgroundThreads, v -> c.backgroundThreads = v));
         list.addHeader(Component.translatable("countryroads.config.header.new_worlds"));
         small(
             bool("streets", g.villageStreets, v -> g.villageStreets = v),
@@ -63,6 +64,14 @@ public final class ConfigScreen extends OptionsSubScreen {
 
     private static OptionInstance<Boolean> bool(String key, boolean value, OptionInstance.ValueUpdateListener<Boolean> set) {
         return OptionInstance.createBoolean("countryroads.config." + key, OptionInstance.cachedConstantTooltip(Component.translatable("countryroads.config." + key + ".tip")), value, set);
+    }
+
+    /** 0 = automatic, else 1 to 8 background threads; applies after a restart. */
+    private static OptionInstance<Integer> threads(String key, int value, java.util.function.IntConsumer set) {
+        String name = "countryroads.config." + key;
+        return new OptionInstance<>(name, OptionInstance.cachedConstantTooltip(Component.translatable(name + ".tip")),
+            (caption, v) -> v == 0 ? Component.translatable(name + ".auto", Component.translatable(name)) : Component.translatable(name + ".n", Component.translatable(name), v),
+            new OptionInstance.IntRange(0, 8), Math.clamp(value, 0, 8), set::accept);
     }
 
     /** A slider from 0 to steps x step percent. */

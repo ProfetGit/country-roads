@@ -17,7 +17,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.material.FluidState;
-import net.minecraft.world.level.material.Fluids;
 
 /**
  * Where roads meet water the planner did not know about (another mod's streams and lakes: water in a column whose
@@ -100,7 +99,10 @@ final class StreamCheck {
                     boolean walkLow = topState.isAir() && (RoadChecks.walkwayPiece(under)
                         || io.github.profetgit.countryroads.paint.PaintRules.solid(under) && under.getFluidState().isEmpty()
                             && RoadChecks.walkwayNear(level, new BlockPos.MutableBlockPos(), c.x, c.top - 1, c.z));
-                    boolean ford = water(level, p.set(c.x, c.top, c.z)) && !water(level, p.set(c.x, c.top + 1, c.z))
+                    // a walkway piece or deck plank one block over the stream's water at the road block, however deep the water runs on
+                    boolean walkOver = water(level, p.set(c.x, c.top, c.z)) && !water(level, p.set(c.x, c.top + 1, c.z))
+                        && (RoadChecks.walkwayPiece(level.getBlockState(p.set(c.x, c.top + 1, c.z))) || level.getBlockState(p).is(net.minecraft.tags.BlockTags.PLANKS));
+                    boolean ford = walkOver || water(level, p.set(c.x, c.top, c.z)) && !water(level, p.set(c.x, c.top + 1, c.z))
                         && io.github.profetgit.countryroads.paint.PaintRules.solid(level.getBlockState(p.set(c.x, c.top - 1, c.z)));
                     for (int y = c.top; y <= c.top + UP; y++)
                         if (water(level, p.set(c.x, y, c.z)) && stream(terrain, c.x, y, c.z)) flags |= y == c.top && ford ? 32 | 16 : 1 | 16;
@@ -116,7 +118,7 @@ final class StreamCheck {
                             if (water(level, p.set(c.x, y, c.z)) && stream(terrain, c.x, y, c.z)) {
                                 boolean buried = y == c.top - 2 && !decked && io.github.profetgit.countryroads.paint.PaintRules.solid(level.getBlockState(p.set(c.x, c.top - 1, c.z)))
                                     && level.getBlockState(p).getFluidState().isEmpty();
-                                flags |= (decked || open ? 64 : buried ? 128 : 8) | 16;
+                                flags |= (decked || walkOver || open ? 64 : buried ? 128 : 8) | 16;
                             }
                     // stream water beside the road: the neighbour column's topmost liquid
                     for (int dx = -1; dx <= 1; dx++)
@@ -231,7 +233,7 @@ final class StreamCheck {
     /** 0 = no water, 1..8 flowing amount, 9 = source. */
     private static int fluid(ServerLevel level, BlockPos p) {
         FluidState f = level.getFluidState(p);
-        if (f.isEmpty() || !(f.is(Fluids.WATER) || f.is(Fluids.FLOWING_WATER))) return 0;
+        if (f.isEmpty() || !f.is(net.minecraft.tags.FluidTags.WATER)) return 0;
         return f.isSource() ? 9 : f.getAmount();
     }
 
@@ -347,7 +349,7 @@ final class StreamCheck {
 
     private static boolean water(ServerLevel level, BlockPos p) {
         FluidState f = level.getFluidState(p);
-        return f.is(Fluids.WATER) || f.is(Fluids.FLOWING_WATER);
+        return f.is(net.minecraft.tags.FluidTags.WATER);
     }
 
     /** Water at y that the noise column does not have: another mod's stream or lake. */
