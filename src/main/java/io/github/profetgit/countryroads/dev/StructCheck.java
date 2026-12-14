@@ -80,7 +80,7 @@ final class StructCheck {
             for (Object[] s : starts) {
                 String id = (String) s[0];
                 StructureStart st = (StructureStart) s[1];
-                int[] agg = per.computeIfAbsent(id, k -> new int[6]);
+                int[] agg = per.computeIfAbsent(id, k -> new int[7]);
                 agg[0]++;
                 int cols = 0, streetCols = 0, repaintCols = 0, doorCols = 0, inPred = 0, inPredOther = 0;
                 String firstPiece = null;
@@ -97,11 +97,12 @@ final class StructCheck {
                     }
                 for (StructurePiece p : st.getPieces()) {
                     BoundingBox b = p.getBoundingBox();
+                    agg[6] = Math.max(agg[6], Math.max(Math.max(Math.abs((b.minX() >> 4) - cx0), Math.abs((b.maxX() >> 4) - cx0)), Math.max(Math.abs((b.minZ() >> 4) - cz0), Math.abs((b.maxZ() >> 4) - cz0))));
                     boolean street = false;
                     String name = p.getClass().getSimpleName();
                     if (p instanceof PoolElementStructurePiece pe) {
                         String el = pe.getElement().toString();
-                        street = VillageOracle.isStreet(pe, el) || el.contains("/terminators/");
+                        street = pred != null && (VillageOracle.isStreet(pe, el) || el.contains("/terminators/"));
                         int a = el.indexOf("Left["), bb = el.indexOf(']', a + 1);
                         name = a >= 0 && bb > a ? el.substring(a + 5, bb) : el;
                     }
@@ -130,16 +131,19 @@ final class StructCheck {
                     agg[1]++;
                     agg[2] += cols;
                     hitCols += cols;
+                    int fx = firstAt[0], fz = firstAt[2];
                     if (shown++ < 60)
                         report(src, "CR-STRUCT-HIT " + id + " start=" + st.getChunkPos().x() + "," + st.getChunkPos().z() + " cols=" + cols
                             + " at " + firstAt[0] + " " + firstAt[1] + " " + firstAt[2] + " piece=" + firstPiece
+                            + " oracleBox=" + n.structureBoxes(firstAt[0] >> 4, firstAt[2] >> 4).stream().anyMatch(bb -> bb.isInside(fx, bb.minY(), fz))
+                            + " startDist=" + Math.max(Math.abs((firstAt[0] >> 4) - cx0), Math.abs((firstAt[2] >> 4) - cz0))
                             + (pred == null ? "" : " predicted=" + predAt + " pieces=" + pred.pieces().size() + "/" + st.getPieces().size()
                                 + " inPredicted=" + inPred + " inPredictedHouses=" + inPredOther));
                 }
             }
             for (Map.Entry<String, int[]> e : per.entrySet()) {
                 int[] v = e.getValue();
-                report(src, "CR-STRUCT-TYPE " + e.getKey() + " starts=" + v[0] + " cut=" + v[1] + " cols=" + v[2] + (v[3] > 0 ? " streetCols=" + v[3] : "")
+                report(src, "CR-STRUCT-TYPE " + e.getKey() + " starts=" + v[0] + " cut=" + v[1] + " cols=" + v[2] + " reach=" + v[6] + (v[3] > 0 ? " streetCols=" + v[3] : "")
                     + (v[4] > 0 ? " repaintCols=" + v[4] : "") + (v[5] > 0 ? " doorCols=" + v[5] : ""));
             }
             report(src, "CR-STRUCT " + (hitCols == 0 ? "PASS" : "FAIL") + " chunks=" + total + " roadCols=" + roadY.size() + " starts=" + starts.size() + " cutCols=" + hitCols);

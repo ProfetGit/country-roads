@@ -272,16 +272,78 @@ final class RoadChecks {
                 }
             }
             if (next[0] < total) return false;
-            String verdict = cols[0] > 0 && bad[0] == 0 && breaks[0] == 0 && floating[0] == 0 && snowyBare[0] == 0 && lanternPairs[0] == 0
+            long[] be = bridgeEnds(level, n, a);
+            String verdict = cols[0] > 0 && bad[0] == 0 && be[1] == 0 && breaks[0] == 0 && floating[0] == 0 && snowyBare[0] == 0 && lanternPairs[0] == 0
                 && trees.floatingTrees == 0 && trees.floatingMushrooms == 0 && trees.floatingLeaves == 0 && trees.floatingBamboo == 0 && trees.overhangs == 0 ? "PASS" : "FAIL";
             report(src, "CR-CHECK " + verdict + " roadColumns=" + cols[0] + " bad=" + bad[0] + " breaks=" + breaks[0] + " oneBlockSteps=" + steps[0] + " skippedChunks=" + skipped[0] + " floatingPlants=" + floating[0] + " frostyBareGrass=" + snowyBare[0] + " lanternPairs=" + lanternPairs[0]
-                + " railsInRoad=" + railsInRoad[0] + " railWritesKept=" + io.github.profetgit.countryroads.paint.PaintRules.RAIL_SKIPS.get() + " railColumnsKept=" + io.github.profetgit.countryroads.paint.PaintRules.railColumns()
+                + " bridgeEnds=" + be[0] + " bridgeEndBlocked=" + be[1] + " bridgeEndGap=" + be[2] + " railsInRoad=" + railsInRoad[0] + " railWritesKept=" + io.github.profetgit.countryroads.paint.PaintRules.RAIL_SKIPS.get() + " railColumnsKept=" + io.github.profetgit.countryroads.paint.PaintRules.railColumns()
                 + " treesUndone=" + io.github.profetgit.countryroads.gen.GenContext.UNDONE.get() + " floatingTrees=" + trees.floatingTrees + " floatingMushrooms=" + trees.floatingMushrooms + " floatingLeaves=" + trees.floatingLeaves + " floatingBamboo=" + trees.floatingBamboo + " (vanilla loose leaves " + trees.vanillaLeaves + ") overhangs=" + trees.overhangs + " (structure lips " + trees.vanillaLips + ")"
                 + " examples=" + examples);
             report(src, "CR-HASH " + HexFormat.of().formatHex(sha.digest()).substring(0, 16) + " columns=" + cols[0]);
             return true;
         });
         return 1;
+    }
+
+    /**
+     * Every bridge/boardwalk end in the area: the 10 road samples before a deck and the first 3 on it must have no log,
+     * leaf or mushroom block in the walking space (surface +1..+2) and the road block under them (blocked), nor air
+     * where the road surface should be (gap). Returns {ends, blocked, gap}; every hit logs a CR-ITEM bridgeEnd line.
+     */
+    static long[] bridgeEnds(ServerLevel level, RoadNetwork n, int[] a) {
+        long[] r = new long[3];
+        int x0 = a[0] << 4, z0 = a[1] << 4, x1 = (a[0] + a[2]) << 4, z1 = (a[1] + a[2]) << 4;
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (EdgePlan p : n.readyPlans()) {
+            int len = p.length();
+            for (int i = 1; i < len; i++) {
+                boolean deckA = p.kind[i - 1] == EdgePlan.BRIDGE || p.kind[i - 1] == EdgePlan.BOARDWALK;
+                boolean deckB = p.kind[i] == EdgePlan.BRIDGE || p.kind[i] == EdgePlan.BOARDWALK;
+                if (deckA == deckB) continue;
+                int dir = deckB ? -1 : 1;
+                int deck = deckB ? i : i - 1;
+                if (p.x[deck] < x0 + 8 || p.x[deck] > x1 - 8 || p.z[deck] < z0 + 8 || p.z[deck] > z1 - 8) continue;
+                r[0]++;
+                boolean hitB = false, hitG = false;
+                for (int k = -2; k <= 10 && !(hitB && hitG); k++) {
+                    int j = deck + dir * k;
+                    if (j < 0 || j >= len) continue;
+                    boolean onDeck = k <= 0;
+                    if (onDeck != (p.kind[j] == EdgePlan.BRIDGE || p.kind[j] == EdgePlan.BOARDWALK)) continue;
+                    if (!onDeck && (p.kind[j] == EdgePlan.TUNNEL)) continue;
+                    double tx = p.x[Math.min(len - 1, j + 1)] - p.x[Math.max(0, j - 1)], tz = p.z[Math.min(len - 1, j + 1)] - p.z[Math.max(0, j - 1)];
+                    double tl = Math.hypot(tx, tz);
+                    if (tl == 0) continue;
+                    double nx = -tz / tl, nz = tx / tl;
+                    int y = Math.round(p.y[j]);
+                    for (int s = onDeck ? 0 : -1; s <= (onDeck ? 0 : 1); s++) {
+                        int bx = (int) Math.floor(p.x[j] + nx * s), bz = (int) Math.floor(p.z[j] + nz * s);
+                        if (level.getChunkSource().getChunkNow(bx >> 4, bz >> 4) == null) continue;
+                        for (int dy = 1; dy <= 2; dy++) {
+                            BlockState st = level.getBlockState(pos.set(bx, y + dy, bz));
+                            if (st.is(BlockTags.LEAVES) || (st.is(BlockTags.LOGS) && s == 0)
+                                || st.is(Blocks.RED_MUSHROOM_BLOCK) || st.is(Blocks.BROWN_MUSHROOM_BLOCK)) {
+                                if (!hitB) r[1]++;
+                                hitB = true;
+                                CountryRoads.LOG.info("CR-ITEM bridgeEnd blocked " + bx + "," + (y + dy) + "," + bz + " " + st.getBlock().getDescriptionId()
+                                    + " plan=" + name(p) + " sample=" + j + " deckAt=" + deck + " " + (onDeck ? "deck" : "approach" + k) + " roadY=" + y);
+                            }
+                        }
+                        if (s == 0 && !onDeck) {
+                            boolean solid = false;
+                            for (int dy = -1; dy <= 0; dy++) solid |= isSurface(level.getBlockState(pos.set(bx, y + dy, bz)));
+                            if (!solid) {
+                                if (!hitG) r[2]++;
+                                hitG = true;
+                                CountryRoads.LOG.info("CR-ITEM bridgeEnd gap " + bx + "," + y + "," + bz + " " + level.getBlockState(pos.set(bx, y, bz)).getBlock().getDescriptionId()
+                                    + " plan=" + name(p) + " sample=" + j + " approach" + k + " roadY=" + y);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return r;
     }
 
     private static String name(io.github.profetgit.countryroads.plan.EdgePlan p) {

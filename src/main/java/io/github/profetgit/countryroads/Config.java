@@ -15,7 +15,7 @@ import net.minecraft.world.level.storage.LevelResource;
  */
 public final class Config {
     /** The road generation revision new worlds get (see {@link Gen#revision}). */
-    public static final int REVISION = 4;
+    public static final int REVISION = 5;
 
     /** World generation (fixed per world). */
     public static final class Gen {
@@ -35,7 +35,7 @@ public final class Config {
          * joining another meets its height where the two already overlap, and a sharp bend at a bridge end is evened
          * (1.5-block steps). 3: structures on the underground structure step in #minecraft:village (trial chambers, dungeon mods) are not villages, surface
          * jigsaw structures named village or town are, and the countryroads:villages and not_villages tags apply. 4: structures in #countryroads:destinations get a branch road
-         * from their nearest village, and signposts take MCA Reborn's village names. An existing world keeps its revision: newer routing there would not meet the roads already
+         * from their nearest village, and signposts take MCA Reborn's village names. 5: roads see structures whose pieces lie up to 9 chunks (not 6) from their start chunk, and the router looks 9 (not 2) chunks beyond its search area. An existing world keeps its revision: newer routing there would not meet the roads already
          * generated.
          */
         public int revision = REVISION;
@@ -105,7 +105,7 @@ public final class Config {
         }
         current = c == null ? new Config() : c;
         if (current.newWorlds == null) current.newWorlds = new Gen();
-        current.newWorlds.revision = REVISION;
+        current.newWorlds.revision = Integer.getInteger("countryroads.revision", REVISION);
         current.clamp();
         save();
     }

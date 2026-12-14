@@ -79,8 +79,10 @@ public final class StreetBands {
             StructureTemplate template = GenCompat.template(templates, single);
             if (template == null) continue;
             StructurePlaceSettings settings = new StructurePlaceSettings().setRotation(pe.getRotation());
+            // Luki's streets mix coarse dirt with packed mud or mud bricks: all of it is street, and keeps its own look
+            boolean mixed = VillageOracle.LUKI_STREET.matcher(single.toString()).find();
             int before = paint.size();
-            for (Block b : SURFACE)
+            if (!mixed) for (Block b : SURFACE)
                 for (StructureTemplate.StructureBlockInfo info : template.filterBlocks(pe.getPosition(), settings, b))
                     paint.add(pack(info.pos().getX(), info.pos().getZ()));
             if (paint.size() > before) continue;
@@ -100,7 +102,7 @@ public final class StreetBands {
             for (var e : counts.object2IntEntrySet())
                 if (main == null || e.getIntValue() > counts.getInt(main)) main = e.getKey();
             for (StructureTemplate.StructureBlockInfo info : top.values()) {
-                if (info.state().getBlock() != main) continue;
+                if (!mixed && info.state().getBlock() != main) continue;
                 BlockPos p = StructureTemplate.calculateRelativePosition(settings, info.pos()).offset(pe.getPosition());
                 cols.add(pack(p.getX(), p.getZ()));
             }

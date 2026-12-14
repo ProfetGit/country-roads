@@ -145,19 +145,21 @@ public final class StructureOracle {
     /** null when this option fails (try the next); empty when a structure we ignore wins the chunk. */
     private List<Site> tryGenerate(StructureSet.StructureSelectionEntry entry, ChunkPos c) {
         if (io.github.profetgit.countryroads.compat.IntegratedVillages.cancels(entry.structure(), revision)) return null;
+        if (BrokenStructures.is(entry.structure())) return List.of();
         Structure structure = entry.structure().value();
         boolean want = wanted(entry.structure(), extras, revision);
-        List<BoundingBox> boxes = VillageOracle.jigsaw(() -> {
+        List<BoundingBox> boxes = BrokenStructures.run(entry.structure(), () -> VillageOracle.jigsaw(() -> {
             var ctx = GenCompat.context(level, generator, sampler.get(), randomState, state.getLevelSeed(), c, structure.biomes()::contains);
             var stub = structure.findValidGenerationPoint(ctx);
             if (stub.isEmpty()) return null;
             if (!want) return List.<BoundingBox>of();
+            TestFail.check(entry.structure());
             if (revision >= 3 && VillageOracle.aloft(level, generator, randomState, stub.get().position())) return List.<BoundingBox>of();
             List<BoundingBox> b = new ArrayList<>();
             for (StructurePiece p : stub.get().getPiecesBuilder().build().pieces()) b.add(p.getBoundingBox());
             return b;
-        });
-        if (boxes == null) return null;
+        }), null);
+        if (boxes == null) return BrokenStructures.is(entry.structure()) ? List.of() : null;
         if (boxes.isEmpty()) return List.of();
         String id = entry.structure().unwrapKey().map(k -> k.identifier().toString()).orElse("?");
         return List.of(new Site(id, List.copyOf(boxes), surface(entry.structure())));

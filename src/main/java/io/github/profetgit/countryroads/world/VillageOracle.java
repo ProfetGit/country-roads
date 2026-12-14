@@ -250,7 +250,8 @@ public final class VillageOracle {
             if (holder.isPresent()) {
                 Structure structure = holder.get().value();
                 var ctx = GenCompat.context(level, generator, sampler.get(), randomState, state.getLevelSeed(), v.chunk(), structure.biomes()::contains);
-                var built = jigsaw(() -> structure.findValidGenerationPoint(ctx).map(stub -> stub.getPiecesBuilder().build().pieces()).orElse(List.of()));
+                List<StructurePiece> built = BrokenStructures.run(holder.get(),
+                    () -> jigsaw(() -> { TestFail.check(holder.get()); return structure.findValidGenerationPoint(ctx).map(stub -> stub.getPiecesBuilder().build().pieces()).orElse(List.of()); }), List.of());
                 for (StructurePiece p : built) {
                     pieces.add(p.getBoundingBox());
                     if (p instanceof PoolElementStructurePiece pe) {
@@ -264,8 +265,8 @@ public final class VillageOracle {
                 }
             }
             if (pieces.isEmpty()) pieces.add(new BoundingBox(v.pos().getX() - 8, 0, v.pos().getZ() - 8, v.pos().getX() + 8, 0, v.pos().getZ() + 8));
-            StreetBands bands = jigsaw(() -> StreetBands.of(GenCompat.templates(level), bandPieces));
-            List<List<int[]>> walks = bands.isEmpty() ? jigsaw(() -> DoorWalks.of(GenCompat.templates(level), allPieces, pieces)) : List.of();
+            StreetBands bands = holder.isEmpty() ? StreetBands.EMPTY : BrokenStructures.run(holder.get(), () -> jigsaw(() -> StreetBands.of(GenCompat.templates(level), bandPieces)), StreetBands.EMPTY);
+            List<List<int[]>> walks = bands.isEmpty() && holder.isPresent() ? BrokenStructures.run(holder.get(), () -> jigsaw(() -> DoorWalks.of(GenCompat.templates(level), allPieces, pieces)), List.<List<int[]>>of()) : List.of();
             var doorCols = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
             for (List<int[]> w : walks) for (int[] c : w) doorCols.put(StreetBands.pack(c[0], c[1]), c[2]);
             return new Footprint(List.copyOf(pieces), List.copyOf(streets), bands, List.copyOf(others), walks, doorCols);
@@ -285,12 +286,17 @@ public final class VillageOracle {
             .map(k -> k.identifier().getPath().contains("street")).orElse(false);
     }
 
+    /** Luki's Grand Capitals names its streets road/path_N, main_road and town_road, with no processor list. */
+    static final java.util.regex.Pattern LUKI_STREET = java.util.regex.Pattern.compile(
+        "revampedvillages:[a-z]+/(?:road/path_\\d+|main_road|town_road)(?![a-z_/])");
+
     private static final java.util.regex.Pattern PATH_LEAF = java.util.regex.Pattern.compile(
         "(?:^|_)(?:path(?:_?\\d+|_large\\d*|_end\\d*|_corner|_tjunction|_xjunction|_tc)?|intersection\\d*)$");
 
     /** From revision 3: also Integrated Villages' street pieces, which sit in "/path/" pools beside its houses (path_house1, path_well): only the street-shaped names count. */
     public static boolean isStreet(PoolElementStructurePiece pe, String element, int revision) {
         if (isStreet(pe, element)) return true;
+        if (revision >= 4 && LUKI_STREET.matcher(element).find()) return true;
         if (revision < 3) return false;
         int i = element.lastIndexOf("/path/");
         if (i < 0) return false;
@@ -335,10 +341,11 @@ public final class VillageOracle {
     /** null when this option fails (try the next); empty when a non-village structure wins the chunk. */
     private Optional<Village> tryGenerate(StructureSet.StructureSelectionEntry entry, ChunkPos c) {
         if (io.github.profetgit.countryroads.compat.IntegratedVillages.cancels(entry.structure(), revision)) return null;
+        if (BrokenStructures.is(entry.structure())) return Optional.empty();
         Structure structure = entry.structure().value();
         var ctx = GenCompat.context(level, generator, sampler.get(), randomState, state.getLevelSeed(), c, structure.biomes()::contains);
-        var stub = FastHeights.with(() -> structure.findValidGenerationPoint(ctx));
-        if (stub.isEmpty()) return null;
+        var stub = BrokenStructures.run(entry.structure(), () -> FastHeights.with(() -> structure.findValidGenerationPoint(ctx)), Optional.<Structure.GenerationStub>empty());
+        if (stub.isEmpty()) return BrokenStructures.is(entry.structure()) ? Optional.empty() : null;
         if (destinations ? !isDestination(entry.structure(), extraIds, revision) : !isVillage(entry.structure(), extraIds, revision)) return Optional.empty();
         if (revision >= 3 && aloft(level, generator, randomState, stub.get().position())) return Optional.empty();
         Identifier id = entry.structure().unwrapKey().map(k -> k.identifier()).orElse(Identifier.withDefaultNamespace("unknown"));

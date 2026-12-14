@@ -59,7 +59,8 @@ public final class Planner {
         double mx = (ja[0] + jb[0]) / 2.0, mz = (ja[1] + jb[1]) / 2.0;
         double half = (Math.hypot(jb[0] - ja[0], jb[1] - ja[1]) * ellipse + 4 * Router.CELL) / 2 + Router.CELL;
         int c0x = (int) Math.floor((mx - half) / 16), c0z = (int) Math.floor((mz - half) / 16), c1x = (int) Math.floor((mx + half) / 16), c1z = (int) Math.floor((mz + half) / 16);
-        for (var s : structures.find(c0x - 2, c0z - 2, c1x + 2, c1z + 2, true)) {
+        int reach = revision >= 5 ? 9 : 2;
+        for (var s : structures.find(c0x - reach, c0z - reach, c1x + reach, c1z + reach, true)) {
             if (!s.route() || s.boxes().stream().anyMatch(own::contains)) continue;
             for (BoundingBox b : s.boxes())
                 for (int i = Math.floorDiv(b.minX() - AVOID_MARGIN, Router.CELL); i <= Math.floorDiv(b.maxX() + AVOID_MARGIN, Router.CELL); i++)
@@ -439,7 +440,7 @@ public final class Planner {
             for (int i = 0; i < n; i++) if (laid[i]) sampleAt(i, x, z, ground, water, river);
         }
         traceY("final-profile", y, pin, kind);
-        foldBends(x, z, y, kind, pin, connA, connB, revision >= 2);
+        foldBends(x, z, y, kind, pin, connA, connB, revision >= 2, revision >= 5);
         traceY("foldBends", y, pin, kind);
         TRACE_Y.remove();
         // inside a village the road is never a tunnel or a trestle: it climbs the slope on the ground like the street
@@ -1548,6 +1549,11 @@ public final class Planner {
      * steeper ramp beside a pinned stretch 1000 samples away into a 2-block step.
      */
     static void foldBends(double[] x, double[] z, float[] y, byte[] kind, float[] pin, int connA, int connB, boolean bridgeEnds) {
+        foldBends(x, z, y, kind, pin, connA, connB, bridgeEnds, false);
+    }
+
+    /** tunnels (revision 5): a tunnel turning back on itself shares one bore, so its two passes must meet in height too. */
+    static void foldBends(double[] x, double[] z, float[] y, byte[] kind, float[] pin, int connA, int connB, boolean bridgeEnds, boolean tunnels) {
         int n = y.length;
         float[] grade = new float[n];
         java.util.Arrays.fill(grade, MAX_GRADE);
@@ -1556,12 +1562,14 @@ public final class Planner {
             for (int i = 1; i < n - 1; i++)
                 if (!Float.isNaN(pin[i])) for (int k = Math.max(0, i - PIN_EASE); k <= Math.min(n - 1, i + PIN_EASE); k++) grade[k] = CONN_GRADE;
         }
+        if (tunnels) for (int i = 0; i < n; i++) if (kind[i] == EdgePlan.TUNNEL) grade[i] = TUNNEL_FOLD_GRADE;
         for (int round = 0; round < 8; round++) {
             boolean changed = false;
             for (int i = 0; i < n; i++) {
                 for (int j = i + 3; j < Math.min(n, i + 16); j++) {
-                    if (bridgeEnds ? kind[i] != EdgePlan.GROUND && kind[j] != EdgePlan.GROUND || kind[i] == EdgePlan.TUNNEL || kind[j] == EdgePlan.TUNNEL
-                        : kind[i] != EdgePlan.GROUND || kind[j] != EdgePlan.GROUND) continue;
+                    boolean bore = tunnels && kind[i] == EdgePlan.TUNNEL && kind[j] == EdgePlan.TUNNEL && Math.abs(y[i] - y[j]) < TUNNEL_FOLD_MAX;
+                    if (!bore && (bridgeEnds ? kind[i] != EdgePlan.GROUND && kind[j] != EdgePlan.GROUND || kind[i] == EdgePlan.TUNNEL || kind[j] == EdgePlan.TUNNEL
+                        : kind[i] != EdgePlan.GROUND || kind[j] != EdgePlan.GROUND)) continue;
                     float d = (float) Math.hypot(x[j] - x[i], z[j] - z[i]);
                     // touching only across a sharp turn: the road's direction at the two samples differs by over 60 deg
                     if (d > FOLD_REACH || i + 1 >= n || j + 1 >= n) continue;
@@ -1569,19 +1577,20 @@ public final class Planner {
                     float la = (float) Math.hypot(ax, az), lb = (float) Math.hypot(bx, bz);
                     if (la < 1e-3f || lb < 1e-3f || (ax * bx + az * bz) / (la * lb) > FOLD_COS) continue;
                     int lo = y[i] < y[j] ? i : j, hi = lo == i ? j : i;
-                    if (y[hi] - y[lo] <= FOLD_STEP || kind[lo] != EdgePlan.GROUND || !Float.isNaN(pin[lo]) || lo < connA || lo >= n - connB) continue;
+                    if (y[hi] - y[lo] <= FOLD_STEP || kind[lo] != EdgePlan.GROUND && !bore || !Float.isNaN(pin[lo]) || lo < connA || lo >= n - connB) continue;
                     y[lo] = y[hi] - FOLD_STEP;
                     changed = true;
                 }
             }
             if (!changed) break;
             for (int i = 1; i < n; i++)
-                if (kind[i] == EdgePlan.GROUND && Float.isNaN(pin[i]) && i >= connA && i < n - connB) y[i] = Math.max(y[i], y[i - 1] - grade[i]);
+                if ((kind[i] == EdgePlan.GROUND || tunnels && kind[i] == EdgePlan.TUNNEL) && Float.isNaN(pin[i]) && i >= connA && i < n - connB) y[i] = Math.max(y[i], y[i - 1] - grade[i]);
             for (int i = n - 2; i >= 0; i--)
-                if (kind[i] == EdgePlan.GROUND && Float.isNaN(pin[i]) && i >= connA && i < n - connB) y[i] = Math.max(y[i], y[i + 1] - grade[i]);
+                if ((kind[i] == EdgePlan.GROUND || tunnels && kind[i] == EdgePlan.TUNNEL) && Float.isNaN(pin[i]) && i >= connA && i < n - connB) y[i] = Math.max(y[i], y[i + 1] - grade[i]);
         }
     }
 
+    static final float TUNNEL_FOLD_GRADE = 0.6f, TUNNEL_FOLD_MAX = 5f;
     static final float FOLD_REACH = 3.5f, FOLD_STEP = 0.6f, FOLD_COS = 0.5f;
 
     /** Dev: -Dcountryroads.traceY=X,Z prints the heights of samples within 12 blocks of X,Z at each grading stage. */

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0-beta.19
+
+- No more ledge inside a tunnel that turns sharply back on itself (new worlds only).
+- Luki's Grand Capitals: roads now join its village streets instead of stopping at a door (new worlds only).
+- Roads keep away from big structures (modded villages, castles, ruins) even when most of the structure lies far from the spot the game counts as its start. In new worlds only: roads already generated in an existing world stay as they were.
+
+## 1.0.0-beta.18
+
+- A modded structure that the road planner cannot generate (broken or unusual jigsaw pieces, as reported with SCG Extra) no longer stalls world creation: it is named once in the log, then roads simply ignore it.
+
 ## 1.0.0-beta.17
 
 - A road taken away by anything other than your own hands (explosions, commands like /fill, WorldEdit) now stops counting as road there, as when you break it yourself: no speed bonus, and monsters may spawn there again. Before, those spots kept the speed bonus.

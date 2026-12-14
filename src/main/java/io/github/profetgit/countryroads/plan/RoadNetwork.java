@@ -148,7 +148,8 @@ public final class RoadNetwork {
         if (structures == null) return List.of();
         List<net.minecraft.world.level.levelgen.structure.BoundingBox> out = new ArrayList<>();
         int x0 = (cx << 4) - 3, z0 = (cz << 4) - 3, x1 = (cx << 4) + 18, z1 = (cz << 4) + 18;
-        for (var s : structures.find(cx - 6, cz - 6, cx + 6, cz + 6, false))
+        int reach = planner.revision >= 5 ? 9 : 6;
+        for (var s : structures.find(cx - reach, cz - reach, cx + reach, cz + reach, false))
             for (var b : s.boxes())
                 if (b.maxX() >= x0 && b.minX() <= x1 && b.maxZ() >= z0 && b.minZ() <= z1) out.add(b);
         return out;
@@ -171,6 +172,7 @@ public final class RoadNetwork {
     /** The server stopped: the next world (another one, or this one reopened in the same game) starts clean. */
     public static void clear() {
         NETWORKS.clear();
+        io.github.profetgit.countryroads.world.BrokenStructures.clear();
     }
 
     /** This network's world is closing (its sampler refuses samples): failures from now on are that, not errors. */

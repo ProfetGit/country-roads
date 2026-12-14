@@ -115,8 +115,8 @@ public final class Camps {
     private List<BoundingBox> pieces(Holder<Structure> variant, ChunkPos c) {
         var ctx = io.github.profetgit.countryroads.world.GenCompat.context(level, generator, sampler.get(), level.getChunkSource().randomState(), state.getLevelSeed(), c, b -> true);
         List<BoundingBox> out = new ArrayList<>();
-        var built = io.github.profetgit.countryroads.world.VillageOracle.jigsaw(
-            () -> variant.value().findValidGenerationPoint(ctx).map(stub -> stub.getPiecesBuilder().build().pieces()).orElse(List.of()));
+        List<StructurePiece> built = io.github.profetgit.countryroads.world.BrokenStructures.run(variant, () -> io.github.profetgit.countryroads.world.VillageOracle.jigsaw(
+            () -> variant.value().findValidGenerationPoint(ctx).map(stub -> stub.getPiecesBuilder().build().pieces()).orElse(List.of())), List.of());
         for (StructurePiece piece : built) out.add(piece.getBoundingBox());
         return out;
     }
