@@ -144,7 +144,8 @@ public final class VillageOracle {
     static boolean nameRule(Holder<Structure> s) {
         return s.unwrapKey().map(k -> {
             String path = k.identifier().getPath();
-            return (path.contains("village") || path.contains("town"))
+            // "villager" is not "village": Moog's Voyager Structures' mvs:villager_statue is a statue, not a place to walk to
+            return (path.replace("villager", "").contains("village") || path.contains("town"))
                 && !(path.contains("ruin") || path.contains("remnant") || path.contains("abandon") || path.contains("hall"));
         }).orElse(false);
     }
