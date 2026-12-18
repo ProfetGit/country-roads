@@ -1,0 +1,63 @@
+{
+  "vanilla-263": {
+    "mc": "26.3",
+    "loader": "fabric",
+    "mods": [
+      "dev/compat/jars/soak/26.3-fabric/Chunky-Fabric-*.jar"
+    ]
+  },
+  "c2me-263": {
+    "mc": "26.3",
+    "loader": "fabric",
+    "mods": [
+      "dev/compat/jars/soak/26.3-fabric/Chunky-Fabric-*.jar",
+      "dev/compat/jars/soak/26.3-fabric/c2me-fabric-*.jar"
+    ]
+  },
+  "tt-c2me-263": {
+    "mc": "26.3",
+    "loader": "fabric",
+    "mods": [
+      "dev/compat/jars/soak/26.3-fabric/Chunky-Fabric-*.jar",
+      "dev/compat/jars/soak/26.3-fabric/c2me-fabric-*.jar",
+      "dev/compat/jars/tectonic-*-fabric-26.3.jar",
+      "dev/compat/jars/Terralith_26.3_*.jar",
+      "dev/compat/jars/lithostitched-*-fabric-26.3.jar"
+    ]
+  },
+  "c2me-1211": {
+    "mc": "1.21.1",
+    "loader": "fabric",
+    "mods": [
+      "dev/compat/jars/soak/1.21.1-fabric/Chunky-Fabric-*.jar",
+      "dev/compat/jars/soak/1.21.1-fabric/c2me-fabric-mc1.21.1-*.jar"
+    ]
+  },
+  "rtf-263": {
+    "mc": "26.3",
+    "loader": "fabric",
+    "mods": [
+      "dev/compat/jars/soak/26.3-fabric/Chunky-Fabric-*.jar",
+      "dev/compat/jars/soak/26.3-fabric/reterraforged-0.0.40-*.jar",
+      "dev/compat/jars/soak/26.3-fabric/lithium-fabric-*.jar",
+      "dev/compat/jars/soak/26.3-fabric/ferritecore-*.jar",
+      "dev/compat/jars/soak/26.3-fabric/fabric-api-*.jar"
+    ],
+    "datapack": [
+      "dev/compat/jars/soak/26.3-fabric/reterraforged-preset-26.3.zip"
+    ]
+  },
+  "rtf-1211": {
+    "mc": "1.21.1",
+    "loader": "fabric",
+    "mods": [
+      "dev/compat/jars/soak/1.21.1-fabric/Chunky-Fabric-*.jar",
+      "dev/compat/jars/soak/1.21.1-fabric/reterraforged-0.0.40-*.jar",
+      "dev/compat/jars/soak/1.21.1-fabric/lithium-fabric-*.jar",
+      "dev/compat/jars/soak/1.21.1-fabric/ferritecore-*.jar"
+    ],
+    "datapack": [
+      "dev/compat/jars/soak/1.21.1-fabric/reterraforged-preset-1.21.1.zip"
+    ]
+  }
+}

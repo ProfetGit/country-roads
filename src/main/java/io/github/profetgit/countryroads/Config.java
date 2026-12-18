@@ -15,7 +15,7 @@ import net.minecraft.world.level.storage.LevelResource;
  */
 public final class Config {
     /** The road generation revision new worlds get (see {@link Gen#revision}). */
-    public static final int REVISION = 5;
+    public static final int REVISION = 6;
 
     /** World generation (fixed per world). */
     public static final class Gen {

@@ -122,6 +122,8 @@ public final class DevCommands {
                 .then(Commands.argument("radius", IntegerArgumentType.integer(16, 4000)).executes(DevCommands::oracleCheck)))
             .then(Commands.literal("pregen")
                 .then(Commands.argument("radius", IntegerArgumentType.integer(16, 4000)).executes(c -> RoadChecks.pregen(c.getSource(), IntegerArgumentType.getInteger(c, "radius")))))
+            .then(Commands.literal("ugly")
+                .then(Commands.argument("radius", IntegerArgumentType.integer(16, 4000)).executes(c -> UglyCheck.run(c.getSource(), IntegerArgumentType.getInteger(c, "radius")))))
             .then(Commands.literal("check")
                 .then(Commands.argument("radius", IntegerArgumentType.integer(16, 4000)).executes(c -> RoadChecks.check(c.getSource(), IntegerArgumentType.getInteger(c, "radius")))))
             .then(Commands.literal("streams")
@@ -382,6 +384,21 @@ public final class DevCommands {
             .then(Commands.literal("nearroad")
                 .then(Commands.argument("x", IntegerArgumentType.integer()).then(Commands.argument("z", IntegerArgumentType.integer())
                     .executes(c -> nearRoad(c.getSource(), IntegerArgumentType.getInteger(c, "x"), IntegerArgumentType.getInteger(c, "z"))))))
+            // road-design spike (2026-11-18), dev-only, never released: a flat comparison canvas, one straight
+            // strip per style side by side, at the given origin corner (flattens its own canvas first). Runs
+            // synchronously (not queue()'d) so a "shots" command right after it in the same batch never races it.
+            .then(Commands.literal("stylestrips")
+                .then(Commands.argument("x", IntegerArgumentType.integer()).then(Commands.argument("y", IntegerArgumentType.integer()).then(Commands.argument("z", IntegerArgumentType.integer())
+                    .executes(c -> {
+                        int x = IntegerArgumentType.getInteger(c, "x"), y = IntegerArgumentType.getInteger(c, "y"), z = IntegerArgumentType.getInteger(c, "z");
+                        var level = c.getSource().getLevel();
+                        int xLo = StyleStrips.centerX(x, 0) - StyleStrips.MARGIN - 1, xHi = StyleStrips.centerX(x, StyleStrips.STYLES.length - 1) + StyleStrips.MARGIN + 1;
+                        int zLo = z - 2, zHi = z + StyleStrips.LEN + 2;
+                        for (int cx = (xLo >> 4) - 1; cx <= (xHi >> 4) + 1; cx++)
+                            for (int cz = (zLo >> 4) - 1; cz <= (zHi >> 4) + 1; cz++) level.getChunk(cx, cz);
+                        CountryRoads.LOG.info(StyleStrips.paint(level, x, y, z));
+                        return 1;
+                    })))))
             .then(Commands.literal("kittree")
                 .then(Commands.argument("x", IntegerArgumentType.integer()).then(Commands.argument("z", IntegerArgumentType.integer())
                     .then(Commands.argument("dir", IntegerArgumentType.integer(0, 3)).executes(c -> {
@@ -498,6 +515,17 @@ public final class DevCommands {
                         + " deferred=" + io.github.profetgit.countryroads.plan.RoadGate.deferredRoads + " capReleases=" + io.github.profetgit.countryroads.plan.RoadGate.releases + " campsSkipped=" + io.github.profetgit.countryroads.plan.RoadGate.skippedCamps + " campSteps=" + io.github.profetgit.countryroads.plan.RoadGate.campSteps + " campHeldMs=" + io.github.profetgit.countryroads.plan.RoadGate.campHeldNanos.get() / 1_000_000 + " campWaitsCut=" + io.github.profetgit.countryroads.plan.RoadGate.campWaitsCut +" crafted=" + io.github.profetgit.countryroads.retro.Retrofit.skippedCrafted + " deferredRescued=" + io.github.profetgit.countryroads.retro.Retrofit.deferredRescued + " logsCleared=" + io.github.profetgit.countryroads.retro.Retrofit.logsCleared + " restored=" + io.github.profetgit.countryroads.world.RoadColumns.restored + " savedByEvent=" + io.github.profetgit.countryroads.world.ChunkDataHooks.savedByEvent + " loadedByEvent=" + io.github.profetgit.countryroads.world.ChunkDataHooks.loadedByEvent + " craftedBlocks=" + io.github.profetgit.countryroads.retro.Retrofit.craftedSeen);
                     return true;
                 });
+                return 1;
+            }))
+            .then(Commands.literal("stats").executes(c -> {
+                long n = io.github.profetgit.countryroads.world.TerrainSampler.columns.sum();
+                CountryRoads.LOG.info("CR-STATS gatedChunks=" + io.github.profetgit.countryroads.plan.RoadGate.gatedFeatures
+                    + " deferred=" + io.github.profetgit.countryroads.plan.RoadGate.deferredRoads + " waitingDeferred=" + io.github.profetgit.countryroads.plan.RoadGate.deferredChunks().length
+                    + " waitingFinished=" + java.util.Arrays.stream(io.github.profetgit.countryroads.plan.RoadGate.deferredChunks()).filter(io.github.profetgit.countryroads.plan.RoadGate::finished).count()
+                    + " painted=" + io.github.profetgit.countryroads.retro.Retrofit.painted + " keptOff=" + io.github.profetgit.countryroads.retro.Retrofit.skippedCrafted
+                    + " blockedWaits=" + io.github.profetgit.countryroads.plan.RoadNetwork.blockedWaits.sum()
+                    + " blockedMs=" + io.github.profetgit.countryroads.plan.RoadNetwork.blockedNanos.sum() / 1_000_000
+                    + " columns=" + n + " usPerColumn=" + (n == 0 ? 0 : io.github.profetgit.countryroads.world.TerrainSampler.columnNanos.sum() / 1000 / n));
                 return 1;
             }))
             .then(Commands.literal("idle").executes(c -> {

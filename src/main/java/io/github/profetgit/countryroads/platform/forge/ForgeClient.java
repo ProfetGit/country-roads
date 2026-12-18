@@ -2,7 +2,6 @@ package io.github.profetgit.countryroads.platform.forge;
 
 //? forge {
 /*import io.github.profetgit.countryroads.CountryRoads;
-import io.github.profetgit.countryroads.client.ConfigScreen;
 import io.github.profetgit.countryroads.client.CountryRoadsClient;
 import io.github.profetgit.countryroads.path.PathNotice;
 import net.minecraft.resources.Identifier;
@@ -16,12 +15,13 @@ final class ForgeClient {
     }
 
     static void register(FMLJavaModLoadingContext context) {
+        CountryRoadsClient.init();
         PathNotice.RECEIVE = CountryRoadsClient::receive;
         io.github.profetgit.countryroads.plan.Workers.inClient = true;
         AddGuiOverlayLayersEvent.BUS.addListener(
             event -> event.getLayeredDraw().add(Identifier.fromNamespaceAndPath(CountryRoads.ID, "path_card"), CountryRoadsClient::drawHud));
         context.registerExtensionPoint(ConfigScreenHandler.ConfigScreenFactory.class,
-            () -> new ConfigScreenHandler.ConfigScreenFactory((mc, parent) -> new ConfigScreen(parent)));
+            () -> new ConfigScreenHandler.ConfigScreenFactory((mc, parent) -> CountryRoadsClient.configScreen(parent)));
     }
 }
 *///?}

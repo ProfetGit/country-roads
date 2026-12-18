@@ -172,7 +172,7 @@ public final class VillageOracle {
     }
 
     /** Placement checks of one find() (villages, and StructureOracle's) run here in parallel (each is a pure function of seed and chunk); they never wait on a plan. */
-    static final java.util.concurrent.ExecutorService SCAN = java.util.concurrent.Executors.newFixedThreadPool(
+    static final java.util.concurrent.ExecutorService SCAN = io.github.profetgit.countryroads.plan.Workers.pool(
         io.github.profetgit.countryroads.plan.Workers.scanners(), io.github.profetgit.countryroads.plan.Workers.factory("CountryRoads-scan"));
 
     /** Villages whose start chunk lies in [minCx..maxCx] x [minCz..maxCz], sorted by chunk. */
@@ -252,7 +252,7 @@ public final class VillageOracle {
                 Structure structure = holder.get().value();
                 var ctx = GenCompat.context(level, generator, sampler.get(), randomState, state.getLevelSeed(), v.chunk(), structure.biomes()::contains);
                 List<StructurePiece> built = BrokenStructures.run(holder.get(),
-                    () -> jigsaw(() -> { TestFail.check(holder.get()); return structure.findValidGenerationPoint(ctx).map(stub -> stub.getPiecesBuilder().build().pieces()).orElse(List.of()); }), List.of());
+                    () -> jigsaw(() -> { TestFail.check(holder.get()); return structure.findValidGenerationPoint(ctx).map(stub -> io.github.profetgit.countryroads.world.GenCompat.pieces(stub.getPiecesBuilder())).orElse(List.of()); }), List.of());
                 for (StructurePiece p : built) {
                     pieces.add(p.getBoundingBox());
                     if (p instanceof PoolElementStructurePiece pe) {
@@ -346,10 +346,28 @@ public final class VillageOracle {
         Structure structure = entry.structure().value();
         var ctx = GenCompat.context(level, generator, sampler.get(), randomState, state.getLevelSeed(), c, structure.biomes()::contains);
         var stub = BrokenStructures.run(entry.structure(), () -> FastHeights.with(() -> structure.findValidGenerationPoint(ctx)), Optional.<Structure.GenerationStub>empty());
+        if (io.github.profetgit.countryroads.compat.ReTerraForged.ruled() && (stub.isPresent() || biomeNear(structure, c))) {
+            // a fresh context: the first check used up its random numbers
+            var again = GenCompat.context(level, generator, sampler.get(), randomState, state.getLevelSeed(), c, structure.biomes()::contains);
+            stub = BrokenStructures.run(entry.structure(), () -> io.github.profetgit.countryroads.compat.ReTerraForged.asStructureGeneration(
+                () -> structure.findValidGenerationPoint(again)), Optional.<Structure.GenerationStub>empty());
+        }
         if (stub.isEmpty()) return BrokenStructures.is(entry.structure()) ? Optional.empty() : null;
         if (destinations ? !isDestination(entry.structure(), extraIds, revision) : !isVillage(entry.structure(), extraIds, revision)) return Optional.empty();
         if (revision >= 3 && aloft(level, generator, randomState, stub.get().position())) return Optional.empty();
         Identifier id = entry.structure().unwrapKey().map(k -> k.identifier()).orElse(Identifier.withDefaultNamespace("unknown"));
         return Optional.of(new Village(id, c, stub.get().position(), destinations));
+    }
+
+    /** A biome this structure accepts lies on the surface in or next to the chunk. */
+    private boolean biomeNear(Structure structure, ChunkPos c) {
+        TerrainSampler terrain = TerrainSampler.shared(level);
+        for (int dx = -16; dx <= 32; dx += 24)
+            for (int dz = -16; dz <= 32; dz += 24) {
+                int x = (c.x() << 4) + dx, z = (c.z() << 4) + dz;
+                TerrainSampler.Sample s = terrain.sampleSparse(x, z);
+                if (structure.biomes().contains(terrain.biome(x, Math.max(s.ground(), s.water()), z))) return true;
+            }
+        return false;
     }
 }

@@ -45,6 +45,20 @@ public final class Workers {
         return budget() ? Math.clamp(CORES / 4, 1, 3) : Math.max(1, CORES / 2);
     }
 
+    /** A thread unused this long ends: an explored world keeps no idle background threads (or their caches) around. */
+    private static final long IDLE_SECONDS = 20;
+
+    /** A fixed-size pool whose threads end when idle. */
+    public static java.util.concurrent.ThreadPoolExecutor pool(int threads, java.util.concurrent.BlockingQueue<Runnable> queue, ThreadFactory factory) {
+        var p = new java.util.concurrent.ThreadPoolExecutor(threads, threads, IDLE_SECONDS, java.util.concurrent.TimeUnit.SECONDS, queue, factory);
+        p.allowCoreThreadTimeOut(true);
+        return p;
+    }
+
+    public static java.util.concurrent.ThreadPoolExecutor pool(int threads, ThreadFactory factory) {
+        return pool(threads, new java.util.concurrent.LinkedBlockingQueue<>(), factory);
+    }
+
     /** Daemon threads at the lowest priority: the game's own threads come first. */
     public static ThreadFactory factory(java.util.function.Supplier<String> name) {
         return r -> {

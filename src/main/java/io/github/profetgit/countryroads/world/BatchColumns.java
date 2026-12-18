@@ -68,8 +68,22 @@ public final class BatchColumns {
         Arrays.fill(ground, levelMin);
         Arrays.fill(water, NONE);
         boolean[] done = new boolean[256];
+        //? if <26.4 {
         BlockState defaultState = settings.defaultBlock();
-        //? if >=26.3 {
+        //?}
+        //? if >=26.4 {
+        /*DensityVolume volume = new DensityVolume(16, noiseSettings.height(), 16, minX, noiseSettings.minY(), minZ);
+        try (NoiseChunk nc = new NoiseChunk(randomState, volume, net.minecraft.util.context.ContextMap.EMPTY,
+                settings.noiseRouter().finalDensity(), settings.aquifers().orElse(null), fluid)) {
+            for (int z = 0; z < 16; z++)
+                for (int x = 0; x < 16; x++) {
+                    var c = nc.prepareColumn(x, z);
+                    int col = z << 4 | x;
+                    for (int i = c.topIndexY(); i >= 0; i--)
+                        if (scan(c.getBlockForIndex(i), c.blockY(i), col, ground, water)) break;
+                }
+        }
+        *///?} else if >=26.3 {
         DensityVolume volume = new DensityVolume(16, noiseSettings.height(), 16, minX, noiseSettings.minY(), minZ);
         try (NoiseChunk noiseChunk = new NoiseChunk(randomState, null, settings, fluid, Blender.empty(), volume)) {
             Aquifer aquifer = noiseChunk.aquifer();
@@ -187,6 +201,10 @@ public final class BatchColumns {
 
     /** Same test as the single-column scan; true when this block is the ground (column finished). */
     private static boolean scan(BlockState state, int y, int col, int[] ground, int[] water) {
+        if (state == null) {
+            ground[col] = y;
+            return true;
+        }
         if (state.isAir()) return false;
         if (!state.getFluidState().isEmpty()) {
             if (water[col] == NONE) water[col] = y;

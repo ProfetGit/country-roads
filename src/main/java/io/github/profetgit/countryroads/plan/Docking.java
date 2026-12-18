@@ -94,16 +94,38 @@ final class Docking {
     }
 
     /** The connector's cells (every other one) and the APRON ahead of its exit toward the partner are all dry. */
-    private static boolean dry(Connector k, io.github.profetgit.countryroads.world.TerrainSampler terrain, int partnerX, int partnerZ) {
+    static boolean dry(Connector k, io.github.profetgit.countryroads.world.TerrainSampler terrain, int partnerX, int partnerZ) {
         for (int i = 0; i < k.cells().size(); i += 2) {
             int[] c = k.cells().get(i);
             if (terrain.sample(c[0], c[1]).wet()) return false;
         }
         if (terrain.sample(k.exitX(), k.exitZ()).wet()) return false;
+        if (cliff(k, terrain, partnerX, partnerZ)) return false;
         double dx = partnerX - k.exitX(), dz = partnerZ - k.exitZ(), l = Math.max(1e-6, Math.hypot(dx, dz));
         for (int s = 3; s <= APRON; s += 3)
             if (terrain.sample((int) Math.floor(k.exitX() + 0.5 + dx / l * s), (int) Math.floor(k.exitZ() + 0.5 + dz / l * s)).wet()) return false;
         return true;
+    }
+
+    /** The land out of the village this way climbs or drops faster than a road can: it would start in a slot or on a wall. */
+    private static boolean cliff(Connector k, io.github.profetgit.countryroads.world.TerrainSampler terrain, int partnerX, int partnerZ) {
+        if (Boolean.getBoolean("countryroads.oldShape") || k.cells().isEmpty()) return false;
+        int[] dock = k.cells().get(0);
+        int street = terrain.sample(dock[0], dock[1]).ground();
+        double walked = 0;
+        int[] last = dock;
+        for (int i = 2; i < k.cells().size(); i += 2) {
+            int[] c = k.cells().get(i);
+            walked += Math.hypot(c[0] - last[0], c[1] - last[1]);
+            last = c;
+            if (Math.abs(terrain.sample(c[0], c[1]).ground() - street) > 0.75 * walked + 4) return true;
+        }
+        double dx = partnerX - k.exitX(), dz = partnerZ - k.exitZ(), l = Math.max(1e-6, Math.hypot(dx, dz));
+        walked += Math.hypot(k.exitX() - last[0], k.exitZ() - last[1]);
+        for (int s = 3; s <= APRON; s += 3)
+            if (Math.abs(terrain.sample((int) Math.floor(k.exitX() + 0.5 + dx / l * s), (int) Math.floor(k.exitZ() + 0.5 + dz / l * s)).ground() - street)
+                > 0.75 * (walked + s) + 4) return true;
+        return false;
     }
 
     private static long key(int x, int z) {

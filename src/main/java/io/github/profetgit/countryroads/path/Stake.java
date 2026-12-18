@@ -8,7 +8,11 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
+//? if >=26.4 {
+/*import net.minecraft.world.level.block.sounds.BlockSoundSets;
+*///?} else {
 import net.minecraft.world.level.block.SoundType;
+//?}
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.PushReaction;
@@ -31,7 +35,13 @@ public final class Stake {
         /*PushReaction reaction = PushReaction.DESTROY;
         *///?}
         BLOCK = r.add(Registries.BLOCK, bk, new StakeBlock(BlockBehaviour.Properties.of().setId(bk)
-            .strength(0.3f).sound(SoundType.WOOD).noOcclusion().pushReaction(reaction)));
+            .strength(0.3f)
+            //? if >=26.4 {
+            /*.sound(BlockSoundSets.WOOD)
+            *///?} else {
+            .sound(SoundType.WOOD)
+            //?}
+            .noOcclusion().pushReaction(reaction)));
         ResourceKey<Item> ik = ResourceKey.create(Registries.ITEM, ID);
         ITEM = r.add(Registries.ITEM, ik, new StakeItem(BLOCK, new Item.Properties().setId(ik).useBlockDescriptionPrefix()));
         ENTITY = r.add(Registries.BLOCK_ENTITY_TYPE, ResourceKey.create(Registries.BLOCK_ENTITY_TYPE, ID), blockEntity());

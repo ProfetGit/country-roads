@@ -705,19 +705,27 @@ public final class RoadPainter {
                 BlockState natural = get(x, ground, z);
                 fillBelow(x, z, ground, top);
                 Palette.Surface pal = pal(x, top, z);
+                // road-design spike (2026-11-18): LANE below is byte-identical to the old unstyled code path
+                RoadStyle style = RoadStyle.FORCED;
+                float hwHere = m.hw[i], dist = hwHere - in;
                 // overhangs over caves: the surface gets a solid block under it (gravel and sand would fall)
                 if (!PaintRules.solid(get(x, top - 1, z))) set(x, top - 1, z, Blocks.DIRT.defaultBlockState());
-                set(x, top, z, Palette.surface(pal, in, h, natural, ground == top));
+                set(x, top, z, Palette.surface(style, pal, in, dist, hwHere, h, natural, ground == top));
                 int from = top + 1;
                 if (half) {
-                    set(x, top + 1, z, pal.step().setValue(SlabBlock.TYPE, SlabType.BOTTOM));
+                    BlockState stepBlock = style.step != null ? style.step.defaultBlockState() : pal.step();
+                    set(x, top + 1, z, stepBlock.setValue(SlabBlock.TYPE, SlabType.BOTTOM));
                     from++;
                 }
                 // everything above the road goes, up to the plants that stood on the old ground
                 clear(x, from, Math.max(top + 3, ground + 2), z);
                 // a pebble now and then on stony stretches, mostly toward the edges where wheels do not run
-                if (!half && Palette.pebbly(get(x, top, z)) && (int) ((h >>> 50) & 1023) < (in < 1f ? PEBBLE_EDGE : PEBBLE_MIDDLE))
+                if (!half && style.pebbles && Palette.pebbly(get(x, top, z)) && (int) ((h >>> 50) & 1023) < (in < 1f ? PEBBLE_EDGE : PEBBLE_MIDDLE))
                     set(x, top + 1, z, Palette.pebble((int) (h >>> 12)));
+                // TRACK: a grass tuft on the centre strip now and then, never on a half-step row
+                if (style == RoadStyle.TRACK && !half && hwHere > 0.05f && dist / hwHere < 0.28f
+                        && get(x, top, z).is(Blocks.GRASS_BLOCK) && (int) ((h >>> 54) & 1023) < 90)
+                    set(x, top + 1, z, Blocks.SHORT_GRASS.defaultBlockState());
             }
         }
     }

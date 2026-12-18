@@ -217,6 +217,8 @@ final class RoadChecks {
                         BlockState above = chunk.getBlockState(pos.set(x, top + 1, z));
                         boolean ok = isSurface(surf) && (above.getBlock() instanceof SlabBlock || above.isAir() || above.is(Blocks.STONE_BUTTON))
                             && chunk.getBlockState(pos.set(x, top + 2, z)).isAir();
+                        // road-design spike (2026-11-18): TRACK's centre-strip grass tuft
+                        if (!ok && surf.is(Blocks.GRASS_BLOCK) && above.is(Blocks.SHORT_GRASS) && chunk.getBlockState(pos.set(x, top + 2, z)).isAir()) ok = true;
                         // a ford through another mod's stream (RoadPainter.streamCrossing): its water on the road, a bed under it
                         if (!ok && io.github.profetgit.countryroads.compat.StreamsReflowing.ON && !surf.getFluidState().isEmpty() && above.isAir()
                             && isSurface(chunk.getBlockState(pos.set(x, top - 1, z)))) ok = true;
@@ -874,14 +876,14 @@ final class RoadChecks {
                 for (int i = 0; i < p.length(); i += 24) {
                     int x = (int) p.x[i], z = (int) p.z[i], y = Math.round(p.y[i]);
                     if (Math.abs(x - at.getX()) > radius || Math.abs(z - at.getZ()) > radius) continue;
-                    var b = level.getUncachedNoiseBiome(x >> 2, y >> 2, z >> 2);
+                    var b = io.github.profetgit.countryroads.world.GenCompat.noiseBiome(level, x >> 2, y >> 2, z >> 2);
                     String key = b.unwrapKey().map(k -> k.identifier().getPath()).orElse("?") + " " + io.github.profetgit.countryroads.paint.Palette.surface(b).name();
                     seen.computeIfAbsent(key, k -> new ArrayList<>()).add(x + "," + y + "," + z + (p.kind[i] == EdgePlan.GROUND ? "" : "/k" + p.kind[i]));
                 }
                 for (EdgePlan.Run r : p.runs) {
                     int i = (r.s0() + r.s1()) / 2, x = (int) p.x[i], z = (int) p.z[i], y = Math.round(p.y[i]);
                     if (Math.abs(x - at.getX()) > radius || Math.abs(z - at.getZ()) > radius) continue;
-                    var b = level.getUncachedNoiseBiome(x >> 2, y >> 2, z >> 2);
+                    var b = io.github.profetgit.countryroads.world.GenCompat.noiseBiome(level, x >> 2, y >> 2, z >> 2);
                     CountryRoads.LOG.info("CR-RUNAT " + (r.type() == EdgePlan.FENCE ? "fence" : r.type() == EdgePlan.STONE_WALL ? "wall" : "hedge")
                         + " " + io.github.profetgit.countryroads.paint.Palette.surface(b).name() + " " + x + "," + y + "," + z + " len=" + (r.s1() - r.s0()) + " side=" + r.side());
                 }

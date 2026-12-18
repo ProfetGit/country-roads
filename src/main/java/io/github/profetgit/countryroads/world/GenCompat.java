@@ -62,7 +62,10 @@ public final class GenCompat {
 
     public static StructureStart generate(ServerLevel level, Holder<Structure> holder, ChunkGenerator generator, Climate.Sampler sampler,
                                           RandomState rs, long seed, ChunkAccess chunk, Predicate<Holder<Biome>> valid) {
-        //? if >=26.3 {
+        //? if >=26.4 {
+        /*return holder.value().generate(holder, level.dimension(), level.registryAccess(), generator, generator.getBiomeSource(),
+            sampler, rs, templates(level), seed, chunk.getPos(), chunk, valid);
+        *///?} else if >=26.3 {
         return holder.value().generate(holder, level.dimension(), level.registryAccess(), generator, generator.getBiomeSource(),
             sampler, rs, templates(level), seed, chunk.getPos(), 0, chunk, valid);
         //?} else if >=1.21.11 {
@@ -72,6 +75,21 @@ public final class GenCompat {
         /*return holder.value().generate(level.registryAccess(), generator, generator.getBiomeSource(),
             rs, templates(level), seed, chunk.getPos(), 0, chunk, valid);
         *///?}
+    }
+
+    /** A builder's pieces; none when it built nothing. */
+    public static java.util.List<net.minecraft.world.level.levelgen.structure.StructurePiece> pieces(net.minecraft.world.level.levelgen.structure.pieces.StructurePiecesBuilder builder) {
+        var built = builder.build();
+        return built == null ? java.util.List.of() : built.pieces();
+    }
+
+    /** The biome the generator gives a quart position, loaded or not. */
+    public static Holder<Biome> noiseBiome(ServerLevel level, int x, int y, int z) {
+        //? if >=26.4 {
+        /*return level.getChunkSource().getGenerator().getBiomeSource().createUncachedResolver(level.getChunkSource().randomState()).getNoiseBiome(x, y, z);
+        *///?} else {
+        return level.getUncachedNoiseBiome(x, y, z);
+        //?}
     }
 
     /** The structure template a single pool element places, or null. */

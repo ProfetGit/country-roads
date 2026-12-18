@@ -13,7 +13,7 @@ import net.minecraft.world.level.levelgen.RandomState;
  * any mismatch ({@link #of} returns null) leaves the caller on the ordinary noise-column path. Off without the mod:
  * worlds without it sample exactly as before. {@code -Dcountryroads.utfCompat=false} turns it off for tests.
  */
-public final class UltraTerraForged {
+public final class UltraTerraForged implements TerrainCompat {
     private static final boolean ENABLED = !"false".equals(System.getProperty("countryroads.utfCompat"));
 
     private final Object lookup;
@@ -22,9 +22,6 @@ public final class UltraTerraForged {
     private final Field height, waterLevel, waterY;
     private final java.lang.reflect.Constructor<?> newCell;
     private final ThreadLocal<Object> cell;
-
-    /** ground: top solid block, water: top fluid block (ground when dry), both in blocks. */
-    public record Column(int ground, int water) {}
 
     private UltraTerraForged(Object lookup, Object levels, Method apply, Method scale, Method reset, Field height, Field waterLevel, Field waterY,
                              java.lang.reflect.Constructor<?> newCell) {
@@ -68,7 +65,7 @@ public final class UltraTerraForged {
         }
     }
 
-    /** The column at (x, z) from one heightmap lookup. */
+    @Override
     public Column at(int x, int z) {
         try {
             Object c = cell.get();

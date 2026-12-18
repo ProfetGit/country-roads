@@ -156,7 +156,7 @@ public final class StructureOracle {
             TestFail.check(entry.structure());
             if (revision >= 3 && VillageOracle.aloft(level, generator, randomState, stub.get().position())) return List.<BoundingBox>of();
             List<BoundingBox> b = new ArrayList<>();
-            for (StructurePiece p : stub.get().getPiecesBuilder().build().pieces()) b.add(p.getBoundingBox());
+            for (StructurePiece p : io.github.profetgit.countryroads.world.GenCompat.pieces(stub.get().getPiecesBuilder())) b.add(p.getBoundingBox());
             return b;
         }), null);
         if (boxes == null) return BrokenStructures.is(entry.structure()) ? List.of() : null;

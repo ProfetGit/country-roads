@@ -46,12 +46,30 @@ public final class RoadGate {
     /** Dev: no new chunk waits for its roads, as if the cap had run out everywhere (tests Retrofit's late painting). */
     public static final boolean DEFER_ALL = Boolean.getBoolean("countryroads.deferAll");
 
+    /**
+     * The longest any new chunk is held for its road plans, whoever is waiting (world creation and pregeneration wait
+     * without blocking the server thread, so the cap above never sees them: a slow terrain mod left them stuck). After
+     * one gate ran out, later ones in this world wait only {@link #SLOW_PATIENCE_MS}. 0 = no limit.
+     */
+    private static final long PATIENCE_MS = Long.getLong("countryroads.planPatienceMs", 20_000);
+    private static final long SLOW_PATIENCE_MS = 2000;
+    private static volatile boolean slow;
+
     /** Set while the server stops: every gate opens, and chunks still generating skip their roads (GenContext.skipRoads). */
     public static volatile boolean stopping;
     private static final Set<CompletableFuture<Void>> OPEN = ConcurrentHashMap.newKeySet();
     private static final ConcurrentHashMap<Long, Set<CompletableFuture<Void>>> MASK_GATES = new ConcurrentHashMap<>(), CAMP_GATES = new ConcurrentHashMap<>();
     /** Overworld chunks that generated without waiting for their roads: Retrofit paints them (saved with the world). */
     private static final Set<Long> DEFERRED = ConcurrentHashMap.newKeySet();
+    /** Deferred chunks that have been fully generated: safe to load again for their roads without generating anything. */
+    private static final Set<Long> FINISHED = ConcurrentHashMap.newKeySet();
+    /**
+     * Chunks painted late, and when: the version on disk may still be the unpainted one until the chunk is saved again,
+     * so they stay in the file for a while. After a crash they count as waiting; one that was saved is simply skipped.
+     */
+    private static final ConcurrentHashMap<Long, Long> PAINTED_LATE = new ConcurrentHashMap<>();
+    /** A little over the game's own autosave interval (5 minutes). */
+    private static final long UNSAVED_NANOS = TimeUnit.MINUTES.toNanos(6);
     /** Overworld chunks whose wayside-camp lookup may be skipped when it is not ready (generation only, not saved). */
     private static final Set<Long> CAMPS_OFF = ConcurrentHashMap.newKeySet();
 
@@ -88,8 +106,11 @@ public final class RoadGate {
 
     public static void serverStarting(MinecraftServer server) {
         stopping = false;
+        slow = false;
         WAITS.clear();
         DEFERRED.clear();
+        FINISHED.clear();
+        PAINTED_LATE.clear();
         CAMPS_OFF.clear();
         dirty = false;
         try {
@@ -97,7 +118,10 @@ public final class RoadGate {
             if (Files.exists(file))
                 for (String line : Files.readAllLines(file)) {
                     String[] p = line.trim().split(" ");
-                    if (p.length == 2) DEFERRED.add(ChunkPos.pack(Integer.parseInt(p[0]), Integer.parseInt(p[1])));
+                    if (p.length < 2) continue;
+                    long k = ChunkPos.pack(Integer.parseInt(p[0]), Integer.parseInt(p[1]));
+                    DEFERRED.add(k);
+                    if (p.length > 2) FINISHED.add(k);
                 }
         } catch (Exception e) {
             io.github.profetgit.countryroads.CountryRoads.LOG.warn("Could not read the chunks waiting for their roads: {}", e.toString());
@@ -110,6 +134,11 @@ public final class RoadGate {
         OPEN.clear();
         MASK_GATES.clear();
         CAMP_GATES.clear();
+        // a clean stop saves every chunk
+        if (!PAINTED_LATE.isEmpty()) {
+            PAINTED_LATE.clear();
+            dirty = true;
+        }
         save();
     }
 
@@ -121,7 +150,13 @@ public final class RoadGate {
         try {
             Files.createDirectories(f.getParent());
             StringBuilder sb = new StringBuilder();
-            for (long k : DEFERRED) sb.append(ChunkPos.getX(k)).append(' ').append(ChunkPos.getZ(k)).append('\n');
+            for (long k : DEFERRED) sb.append(ChunkPos.getX(k)).append(' ').append(ChunkPos.getZ(k)).append(FINISHED.contains(k) ? " full" : "").append('\n');
+            long now = System.nanoTime();
+            for (var it = PAINTED_LATE.entrySet().iterator(); it.hasNext(); ) {
+                var e = it.next();
+                if (now - e.getValue() > UNSAVED_NANOS) it.remove();
+                else sb.append(ChunkPos.getX(e.getKey())).append(' ').append(ChunkPos.getZ(e.getKey())).append(" full\n");
+            }
             Path tmp = f.resolveSibling("deferred.txt.tmp");
             Files.writeString(tmp, sb);
             Files.move(tmp, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
@@ -162,6 +197,21 @@ public final class RoadGate {
         return true;
     }
 
+    /** Opens the gate anyway once it has been held too long; its chunk is then handled as after the wait cap. */
+    private static void limit(ConcurrentHashMap<Long, Set<CompletableFuture<Void>>> gates, long key, CompletableFuture<Void> g, Set<Long> mark) {
+        if (PATIENCE_MS <= 0) return;
+        var timer = CAP.schedule(() -> {
+            if (g.isDone() || stopping) return;
+            if (!slow) {
+                slow = true;
+                io.github.profetgit.countryroads.CountryRoads.LOG.warn("Road planning is very slow in this world (a terrain mod?): new chunks no longer wait long for it."
+                    + " Roads are painted into them when their plans are done, and some wayside camps are left out.");
+            }
+            open(gates, key, mark);
+        }, slow ? Math.min(SLOW_PATIENCE_MS, PATIENCE_MS) : PATIENCE_MS, TimeUnit.MILLISECONDS);
+        g.whenComplete((v, err) -> timer.cancel(false));
+    }
+
     /**
      * Done when the road masks of these chunks are ready; null when there is nothing to wait for. rank: the chunk's
      * ticket level (vanilla's own order: lower is nearer a player or a forced chunk), so the plans of the chunks
@@ -188,6 +238,7 @@ public final class RoadGate {
         gatedFeatures.incrementAndGet();
         CompletableFuture<Void> g = track(f);
         register(MASK_GATES, key, g);
+        limit(MASK_GATES, key, g, DEFERRED);
         // the cap may have passed between the check and the registration
         if (released(center.x(), center.z(), MASK_REACH)) open(MASK_GATES, key, DEFERRED);
         return g;
@@ -276,7 +327,8 @@ public final class RoadGate {
         return false;
     }
 
-    private static void defer(long key) {
+    /** This chunk generates without its roads; Retrofit paints them (overworld chunk key). */
+    public static void defer(long key) {
         if (DEFERRED.add(key)) {
             deferredRoads.incrementAndGet();
             dirty = true;
@@ -318,7 +370,19 @@ public final class RoadGate {
 
     /** The deferred chunk got its roads (generation found its plans ready after all, or Retrofit painted it). */
     public static void undefer(ChunkPos pos) {
-        if (DEFERRED.remove(pos.pack())) dirty = true;
+        if (DEFERRED.remove(pos.pack())) {
+            if (FINISHED.remove(pos.pack())) PAINTED_LATE.put(pos.pack(), System.nanoTime());
+            dirty = true;
+        }
+    }
+
+    /** A deferred chunk was seen fully generated. */
+    public static void finished(ChunkPos pos) {
+        if (DEFERRED.contains(pos.pack()) && FINISHED.add(pos.pack())) dirty = true;
+    }
+
+    public static boolean finished(long key) {
+        return FINISHED.contains(key);
     }
 
     /** This chunk's wayside-camp lookup is skipped when its plans are not ready (the cap opened its gate). */
@@ -361,7 +425,7 @@ public final class RoadGate {
 
     private static final java.util.concurrent.atomic.AtomicInteger STARTS_THREADS = new java.util.concurrent.atomic.AtomicInteger();
     /** Runs the STRUCTURE_STARTS steps {@link #campStep} held back, once their plans are done (never a planner or gate thread). */
-    public static final java.util.concurrent.Executor STARTS = java.util.concurrent.Executors.newFixedThreadPool(
+    public static final java.util.concurrent.Executor STARTS = Workers.pool(
         Math.max(2, Runtime.getRuntime().availableProcessors() / 4), Workers.factory(() -> "CountryRoads-starts-" + STARTS_THREADS.incrementAndGet()));
 
     /**
@@ -377,7 +441,7 @@ public final class RoadGate {
             n.askAhead(pos.x(), pos.z(), rank);
             return null;
         }
-        if (n.plansReady(pos.x(), pos.z(), 80)) return null;
+        if (n.regionKnown(pos.x(), pos.z()) && n.plansReady(pos.x(), pos.z(), 80)) return null;
         CompletableFuture<Void> g = camp(level, pos, rank);
         if (g != null) campSteps.incrementAndGet();
         return g;
@@ -408,6 +472,7 @@ public final class RoadGate {
         gatedCamps.incrementAndGet();
         CompletableFuture<Void> g = track(f);
         register(CAMP_GATES, key, g);
+        limit(CAMP_GATES, key, g, CAMPS_OFF);
         if (released(pos.x(), pos.z(), CAMP_REACH)) open(CAMP_GATES, key, CAMPS_OFF);
         return g;
     }

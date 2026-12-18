@@ -54,7 +54,8 @@ final class TreeCheck {
     private boolean placed(int x, int y, int z) {
         var col = base.computeIfAbsent(net.minecraft.world.level.ChunkPos.pack(x, z), k -> level.getChunkSource().getGenerator()
             .getBaseColumn(x, z, level, level.getChunkSource().randomState()));
-        return col.getBlock(y).isAir();
+        var block = col.getBlock(y);
+        return block != null && block.isAir();
     }
 
     private final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<net.minecraft.world.level.levelgen.Beardifier> beards = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();

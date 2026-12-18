@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.0-beta.22 — 2026-12-18
+
+- Minecraft 26.4 support (Fabric, NeoForge and Forge; Quilt has no 26.4 loader yet).
+- Much better-looking roads in new worlds. Roads now follow the land and go round instead of cutting deep slots or standing on tall walls, bridges stay low over the water and run straight, and sharp kinks, loops round villages and sudden height jumps are gone. Roads already generated in an existing world stay as they were.
+- Long straight stretches of road wind gently, staying out of water, off banks and away from buildings (new worlds only).
+- A road that turned a corner at the edge of a village no longer loses that corner (it showed as two bridges with nothing between them).
+- Plank walkways no longer hang in the air over water (new worlds only).
+- Brand-new land can take about a second longer to appear than before, because a road that would look bad is planned again.
+- ReTerraForged: worlds no longer freeze on creation, and generate far faster. The mod reads that terrain mod's own height map and no longer makes it build extra terrain.
+- ReTerraForged: villages it allows are predicted as real generation does, so fewer villages are left without a road, and its ready-made trees are no longer cut in half by a road.
+- The game never waits for road planning while chunks generate (C2ME, Chunky, slow terrain mods). A chunk whose plan is not ready generates anyway and gets its road shortly after, without anyone having to visit it.
+- A road painted late is no longer left out because a modded structure stands there.
+- Lighter in long sessions: background threads end when idle and far less road data is kept in memory.
+- World creation and pregeneration no longer sit waiting when road planning is very slow (some terrain mods): new chunks come out after at most about 20 seconds, and their roads are painted in afterwards. Some wayside camps may be left out there. On worlds where planning is quick, nothing changes.
+
 ## 1.0.0-beta.19
 
 - No more ledge inside a tunnel that turns sharply back on itself (new worlds only).

@@ -858,7 +858,14 @@ public final class HousePaths {
         if (quiet) return;
         level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, surface), c.x + 0.5, y + 1.05, c.z + 0.5, 6, 0.3, 0.05, 0.3, 0);
         if (((c.x + c.z) & 3) == 0)
+            //? if >=26.4 {
+            /*{
+                float pitch = 0.9f + ((h >>> 40) & 7) * 0.03f;
+                surface.getSounds(level).placeSound().ifPresent(sound -> level.playSound(null, at, sound.value(), SoundSource.BLOCKS, 0.5f, pitch));
+            }
+            *///?} else {
             level.playSound(null, at, surface.getSoundType().getPlaceSound(), SoundSource.BLOCKS, 0.5f, 0.9f + ((h >>> 40) & 7) * 0.03f);
+            //?}
     }
 
     /**
@@ -1026,7 +1033,11 @@ public final class HousePaths {
             }
         if (!quiet) {
             BlockPos mid = BridgeKit.world(br, BridgeKit.MID, 2, len / 2);
+            //? if >=26.4 {
+            /*net.minecraft.sounds.SoundEvents.WOOD.placeSound().ifPresent(sound -> level.playSound(null, mid, sound.value(), SoundSource.BLOCKS, 1f, 0.8f));
+            *///?} else {
             level.playSound(null, mid, net.minecraft.sounds.SoundEvents.WOOD_PLACE, SoundSource.BLOCKS, 1f, 0.8f);
+            //?}
         }
         // lanterns have item value: kept with the torches, refunded only while standing
         for (int z = 0; z < len; z++)

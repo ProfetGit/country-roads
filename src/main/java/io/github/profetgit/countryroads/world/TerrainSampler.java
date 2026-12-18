@@ -42,8 +42,10 @@ public final class TerrainSampler {
     private final ConcurrentHashMap<Long, CompletableFuture<Void>> inFlight = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, CompletableFuture<Sample>> pending = new ConcurrentHashMap<>();
     private volatile boolean batchFailed;
-    private volatile io.github.profetgit.countryroads.compat.UltraTerraForged utf;
-    private volatile boolean utfChecked;
+    private volatile io.github.profetgit.countryroads.compat.TerrainCompat compat;
+    private volatile boolean compatChecked;
+    private volatile long singleNanos = Long.MAX_VALUE;
+    private final AtomicInteger slowFills = new AtomicInteger();
 
     private static final java.util.Map<ServerLevel, TerrainSampler> SHARED = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
@@ -110,9 +112,10 @@ public final class TerrainSampler {
         return h;
     }
 
-    /** False when columns come from an approximation (UltraTerraForged's heightmap), so they must not stand in for vanilla heights. */
+    /** False when columns come from a heightmap that only approximates the noise column, so they must not stand in for it. */
     public boolean exact() {
-        return utf() == null;
+        var t = compat();
+        return t == null || t.matchesNoiseColumn();
     }
 
     public TerrainSampler(ServerLevel level) {
@@ -149,7 +152,7 @@ public final class TerrainSampler {
     }
 
     /** Background helpers that sample a route's search area ahead of the search. A planner never waits on a queued helper task, only on a column a helper is already computing. */
-    private static final java.util.concurrent.ExecutorService HELPERS = java.util.concurrent.Executors.newFixedThreadPool(
+    private static final java.util.concurrent.ExecutorService HELPERS = io.github.profetgit.countryroads.plan.Workers.pool(
         io.github.profetgit.countryroads.plan.Workers.samplers(), io.github.profetgit.countryroads.plan.Workers.factory("CountryRoads-sampler"));
     private static final int PREFETCH_TASK = 16;
 
@@ -182,7 +185,7 @@ public final class TerrainSampler {
             cache.put(key, s);
             return s;
         }
-        if (!sparse && !batchFailed && utf() == null && BatchColumns.supports(generator) && chunkWanted(x >> 4, z >> 4)) {
+        if (!sparse && !batchFailed && DELAY_NANOS == 0 && compat() == null && BatchColumns.supports(generator) && chunkWanted(x >> 4, z >> 4)) {
             fillChunk(x >> 4, z >> 4);
             s = cache.get(key);
             if (s != null) return s;
@@ -212,15 +215,15 @@ public final class TerrainSampler {
         return biomes.get().at(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
     }
 
-    /** UltraTerraForged's own heightmap when this world uses it (one lookup per column instead of a whole noise column). */
-    private io.github.profetgit.countryroads.compat.UltraTerraForged utf() {
-        var u = utf;
-        if (u == null && !utfChecked) {
-            u = io.github.profetgit.countryroads.compat.UltraTerraForged.of(randomState);
-            utf = u;
-            utfChecked = true;
+    /** A terrain mod's own heightmap when this world uses one (one lookup per column instead of a whole noise column). */
+    private io.github.profetgit.countryroads.compat.TerrainCompat compat() {
+        var t = compat;
+        if (t == null && !compatChecked) {
+            t = io.github.profetgit.countryroads.compat.TerrainCompat.of(randomState);
+            compat = t;
+            compatChecked = true;
         }
-        return u;
+        return t;
     }
 
     /** The slow noise-column sample, also used to check the fast one. */
@@ -235,6 +238,8 @@ public final class TerrainSampler {
         return misses.computeIfAbsent(((long) chunkX << 32) ^ (chunkZ & 0xffffffffL), k -> new AtomicInteger()).incrementAndGet() > BatchColumns.SINGLES;
     }
 
+    private static final long SLOW_FILL_NANOS = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(20);
+
     /** All 256 columns of a chunk from one NoiseChunk; a thread that finds the chunk in flight waits for the computing one. */
     private void fillChunk(int chunkX, int chunkZ) {
         long ckey = ((long) chunkX << 32) ^ (chunkZ & 0xffffffffL);
@@ -247,10 +252,23 @@ public final class TerrainSampler {
         try {
             int minX = chunkX << 4, minZ = chunkZ << 4;
             int[] ground = new int[256], water = new int[256];
+            long t0 = System.nanoTime();
             if (!BatchColumns.fill(generator, level, randomState, minX, minZ, ground, water)) {
                 batchFailed = true;
                 return;
             }
+            long took = System.nanoTime() - t0, single = singleNanos;
+            // a chunk costs a few single columns, unless a terrain mod does work per NoiseChunk (tiles, erosion): then
+            // stop batching. Three in a row, so a garbage collection or a busy machine does not switch it off
+            if (single != Long.MAX_VALUE && took > SLOW_FILL_NANOS && took > 40 * single) {
+                if (slowFills.incrementAndGet() >= 3 && !batchFailed) {
+                    batchFailed = true;
+                    io.github.profetgit.countryroads.CountryRoads.LOG.info("Sampling terrain one column at a time: a whole chunk takes {} ms in this world, a column {} us",
+                        took / 1_000_000, single / 1000);
+                }
+            } else slowFills.set(0);
+            columns.add(256);
+            columnNanos.add(took);
             if (cache.size() > MAX_CACHE) cache.clear();
             var quartBiomes = new java.util.HashMap<Long, Holder<Biome>>();
             for (int dz = 0; dz < 16; dz++) {
@@ -278,8 +296,29 @@ public final class TerrainSampler {
         }
     }
 
+    /** Dev: every column costs this much extra, as under a slow custom terrain generator. */
+    private static final long DELAY_NANOS = Long.getLong("countryroads.sampleDelayUs", 0) * 1000;
+
+    /** Columns computed (not read from a cache) and the time they took, batches included. */
+    public static final java.util.concurrent.atomic.LongAdder columns = new java.util.concurrent.atomic.LongAdder(),
+        columnNanos = new java.util.concurrent.atomic.LongAdder();
+
     private Sample compute(int x, int z) {
-        var u = utf();
+        long began = System.nanoTime();
+        try {
+            return computeNow(x, z);
+        } finally {
+            columns.increment();
+            columnNanos.add(System.nanoTime() - began);
+        }
+    }
+
+    private Sample computeNow(int x, int z) {
+        if (DELAY_NANOS > 0) {
+            java.util.concurrent.locks.LockSupport.parkNanos(DELAY_NANOS);
+            return computeColumn(x, z);
+        }
+        var u = compat();
         if (u != null) {
             var c = u.at(x, z);
             biome(COLD, 64, COLD);
@@ -289,7 +328,9 @@ public final class TerrainSampler {
         if (!batchFailed && BatchColumns.supports(generator)) {
             int[] gw = new int[2];
             try {
+                long t0 = System.nanoTime();
                 if (BatchColumns.column(generator, level, randomState, x, z, gw)) {
+                    singleNanos = Math.min(singleNanos, System.nanoTime() - t0);
                     biome(COLD, 64, COLD);
                     Holder<Biome> b = biome(x, Math.max(gw[0], gw[1]), z);
                     return new Sample(gw[0], gw[1], b.is(BiomeTags.IS_OCEAN) || b.is(BiomeTags.IS_DEEP_OCEAN), b.is(BiomeTags.IS_RIVER));
@@ -308,6 +349,10 @@ public final class TerrainSampler {
         int ground = min;
         for (int y = level.getMaxY(); y >= min; y--) {
             BlockState s = col.getBlock(y);
+            if (s == null) {
+                ground = y;
+                break;
+            }
             if (s.isAir()) continue;
             if (!s.getFluidState().isEmpty()) {
                 if (water == Integer.MIN_VALUE) water = y;

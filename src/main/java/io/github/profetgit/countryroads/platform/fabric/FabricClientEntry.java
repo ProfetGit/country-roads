@@ -15,6 +15,7 @@ import net.minecraft.resources.Identifier;
 public final class FabricClientEntry implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
+        CountryRoadsClient.init();
         io.github.profetgit.countryroads.plan.Workers.inClient = true;
         //? if >=1.21 {
         ClientPlayNetworking.registerGlobalReceiver(PathNotice.TYPE, (notice, context) -> CountryRoadsClient.receive(notice));

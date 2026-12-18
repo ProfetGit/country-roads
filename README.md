@@ -36,7 +36,7 @@ Works with Terralith, Tectonic, Biomes O' Plenty, Geophilic, Dungeons and Tavern
 
 ![Installation](https://raw.githubusercontent.com/ProfetGit/country-roads/main/docs/desc/title-installation.webp)
 
-Put the jar for your loader in your `mods` folder, for your Minecraft version (26.3, 26.2, 26.1.2, 1.21.11, 1.21.1 or 1.20.1): the `-fabric` jar on Fabric and Quilt (with Fabric API), the `-neoforge` jar on NeoForge, the `-forge` jar on Forge. On 1.20.1 NeoForge uses the `-forge` jar. The same seed gives the same roads on 26.3, 26.2, 26.1.2, 1.21.11 and 1.21.1; 1.20.1 has its own terrain. The cushion benches are 26.3 only, and 1.21.1 and 1.20.1 swap some newer roadside plants for older ones. Install it on the server and on the clients.
+Put the jar for your loader in your `mods` folder, for your Minecraft version (26.4, 1.21.1 or 1.20.1): the `-fabric` jar on Fabric and Quilt (with Fabric API), the `-neoforge` jar on NeoForge, the `-forge` jar on Forge. On 1.20.1 NeoForge uses the `-forge` jar; Quilt has no 26.4 loader yet. Older Minecraft versions keep their earlier files. 1.20.1 has its own terrain. The cushion benches are 26.4 only, and 1.21.1 and 1.20.1 swap some newer roadside plants for older ones. Install it on the server and on the clients.
 
 ![Good to know](https://raw.githubusercontent.com/ProfetGit/country-roads/main/docs/desc/title-good-to-know.webp)
 

@@ -22,7 +22,7 @@ public final class FastHeights {
         int[] d = DEPTH.get();
         d[0]++;
         try {
-            return work.get();
+            return io.github.profetgit.countryroads.compat.ReTerraForged.withoutTiles(work);
         } finally {
             d[0]--;
         }

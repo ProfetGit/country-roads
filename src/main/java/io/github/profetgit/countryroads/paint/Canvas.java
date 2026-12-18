@@ -77,7 +77,11 @@ public interface Canvas {
             }
 
             public Holder<Biome> biome(int x, int y, int z) {
+                //? if >=26.4 {
+                /*return chunk.getBiome(x, y, z);
+                *///?} else {
                 return chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
+                //?}
             }
 
             public int minY() {
@@ -124,7 +128,11 @@ public interface Canvas {
             }
 
             public Holder<Biome> biome(int x, int y, int z) {
+                //? if >=26.4 {
+                /*return level.getBiome(x, y, z);
+                *///?} else {
                 return level.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
+                //?}
             }
 
             public int minY() {

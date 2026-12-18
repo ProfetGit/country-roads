@@ -196,6 +196,96 @@ public final class Palette {
         return pal.pick(pal.centre(), pal.centreW(), r);
     }
 
+    /**
+     * Road-design spike (2026-11-18, temperate only): style-aware surface pick. LANE delegates to the method above,
+     * unchanged. dist = distance from the centreline (hw - in), hwHere = this column's half-width (0 off the plan).
+     */
+    public static BlockState surface(RoadStyle style, Surface pal, float in, float dist, float hwHere, long h, BlockState natural, boolean onGround) {
+        return switch (style) {
+            case LANE -> surface(pal, in, h, natural, onGround);
+            case TRACK -> trackSurface(pal, in, dist, hwHere, h, natural, onGround);
+            case PAVED -> pavedSurface(in, h, natural, onGround);
+            case GRAVEL -> gravelSurface(in, h, natural, onGround);
+            case BRICK -> brickSurface(in, h, natural, onGround);
+            case TRAIL -> trailSurface(in, h, natural, onGround);
+        };
+    }
+
+    /** Cart track: two wheel ruts, a grass (moss/coarse-dirt) strip down the middle. */
+    private static BlockState trackSurface(Surface pal, float in, float dist, float hwHere, long h, BlockState natural, boolean onGround) {
+        int r = (int) ((h >>> 8) & 1023);
+        if (in < 0.6f) {
+            if (r < pal.keepNatural() && onGround && keepable(pal, natural)) return natural;
+            return pal.pick(pal.edge(), pal.edgeW(), (int) ((h >>> 24) & 1023));
+        }
+        float u = hwHere > 0.05f ? Math.min(1f, dist / hwHere) : 0f;
+        if (u < 0.3f) {
+            if (onGround && natural.is(Blocks.GRASS_BLOCK) && r < 820) return natural;
+            if (r < 820) return Blocks.GRASS_BLOCK.defaultBlockState();
+            if (r < 940) return Blocks.MOSS_BLOCK.defaultBlockState();
+            return Blocks.COARSE_DIRT.defaultBlockState();
+        }
+        if (u >= 0.45f && u <= 0.85f) {
+            if (r < 420) return Blocks.DIRT_PATH.defaultBlockState();
+            if (r < 760) return Blocks.COARSE_DIRT.defaultBlockState();
+            return Blocks.PACKED_MUD.defaultBlockState();
+        }
+        if (onGround && natural.is(Blocks.GRASS_BLOCK) && r < 500) return natural;
+        return r < 760 ? Blocks.COARSE_DIRT.defaultBlockState() : Blocks.DIRT_PATH.defaultBlockState();
+    }
+
+    /** Old paved road: worn cobbles with missing stones (gaps of bare dirt), a ragged mossy edge. */
+    private static BlockState pavedSurface(float in, long h, BlockState natural, boolean onGround) {
+        int r = (int) ((h >>> 8) & 1023);
+        if (in < 0.6f) {
+            if (onGround && natural.is(Blocks.GRASS_BLOCK) && r < 260) return natural;
+            if (r < 520) return Blocks.MOSSY_COBBLESTONE.defaultBlockState();
+            if (r < 760) return Blocks.COARSE_DIRT.defaultBlockState();
+            return Blocks.GRAVEL.defaultBlockState();
+        }
+        if (r < 120) return Blocks.COARSE_DIRT.defaultBlockState();
+        if (r < 160) return Blocks.DIRT_PATH.defaultBlockState();
+        if (r < 560) return Blocks.COBBLESTONE.defaultBlockState();
+        if (r < 760) return Blocks.STONE.defaultBlockState();
+        if (r < 900) return Blocks.ANDESITE.defaultBlockState();
+        return Blocks.MOSSY_COBBLESTONE.defaultBlockState();
+    }
+
+    /** Gravel road: grey and loose, flecked with bare dirt and stone. */
+    private static BlockState gravelSurface(float in, long h, BlockState natural, boolean onGround) {
+        int r = (int) ((h >>> 8) & 1023);
+        if (in < 0.6f) {
+            if (onGround && natural.is(Blocks.GRASS_BLOCK) && r < 160) return natural;
+            if (r < 700) return Blocks.COARSE_DIRT.defaultBlockState();
+            return Blocks.GRAVEL.defaultBlockState();
+        }
+        if (r < 780) return Blocks.GRAVEL.defaultBlockState();
+        if (r < 900) return Blocks.COARSE_DIRT.defaultBlockState();
+        if (r < 960) return Blocks.DIRT_PATH.defaultBlockState();
+        return Blocks.COBBLESTONE.defaultBlockState();
+    }
+
+    /** Mud-brick road: warm and tidy, a packed-mud edge. */
+    private static BlockState brickSurface(float in, long h, BlockState natural, boolean onGround) {
+        int r = (int) ((h >>> 8) & 1023);
+        if (in < 0.6f) {
+            if (onGround && natural.is(Blocks.GRASS_BLOCK) && r < 160) return natural;
+            if (r < 760) return Blocks.PACKED_MUD.defaultBlockState();
+            return Blocks.COARSE_DIRT.defaultBlockState();
+        }
+        if (r < 760) return Blocks.MUD_BRICKS.defaultBlockState();
+        if (r < 940) return Blocks.PACKED_MUD.defaultBlockState();
+        return Blocks.COARSE_DIRT.defaultBlockState();
+    }
+
+    /** Footpath: a narrow trodden trail, about one column in five left as grass. */
+    private static BlockState trailSurface(float in, long h, BlockState natural, boolean onGround) {
+        int r = (int) ((h >>> 8) & 1023);
+        if (onGround && natural.is(Blocks.GRASS_BLOCK) && r < 200) return natural;
+        if (r < 760) return Blocks.DIRT_PATH.defaultBlockState();
+        return Blocks.COARSE_DIRT.defaultBlockState();
+    }
+
     /** House path surface: the biome's road look (edge mix for the outer column). */
     public static BlockState housePath(Holder<Biome> biome, float in, long h, BlockState natural) {
         return flat(surface(surface(biome), in, h, natural, true));

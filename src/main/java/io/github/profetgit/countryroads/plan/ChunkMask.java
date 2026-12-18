@@ -13,6 +13,8 @@ public final class ChunkMask {
 
     public final int cx, cz;
     public final float[] in = new float[256];
+    /** Half-width of the road at this column's point along the centreline (road-design spike): dist = hw - in. */
+    public final float[] hw = new float[256];
     public final float[] y = new float[256];
     public final byte[] kind = new byte[256];
     public final float[] s = new float[256];
@@ -192,6 +194,7 @@ public final class ChunkMask {
                         if (v > -1.5f && (i < p.connA || i + 1 >= p.length() - p.connB)) m.conn[c] = true;
                         if (v > m.in[c]) {
                             m.in[c] = v;
+                            m.hw[c] = hw;
                             m.connD[c] = i < p.connA ? i + t : i + 1 >= p.length() - p.connB ? p.length() - 1 - (i + t) : 99f;
                             m.y[c] = p.y[i] + t * (p.y[i + 1] - p.y[i]);
                             int here = Math.round(m.y[c]);
@@ -272,8 +275,10 @@ public final class ChunkMask {
                         int x = bx + lx, z = bz + lz, c = idx(lx, lz);
                         if (f.contains(x, z, 3)) m.nofield[c] = true;
                         if (!f.contains(x, z, 1)) continue;
-                        // a connector keeps its road through the village's ring, but never over a house or the street itself
-                        boolean keep = m.conn[c] && (!f.inOther(x, z, 0) || f.onDoorWalk(x, z)) && !f.bands().contains(x, z);
+                        // road passing through the village's ring stays, but never over a house or the street itself; a
+                        // connector may run right up to a wall. Cutting all of it left a road that turned a corner there
+                        // as two bridges with no road between them
+                        boolean keep = (m.conn[c] ? !f.inOther(x, z, 0) || f.onDoorWalk(x, z) : !f.inOther(x, z, 1)) && !f.bands().contains(x, z);
                         if (!keep) m.in[c] = Float.NEGATIVE_INFINITY;
                         else if (f.onDoorWalk(x, z)) m.doorY[c] = f.doorFloor(x, z);
                     }

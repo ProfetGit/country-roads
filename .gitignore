@@ -24,3 +24,5 @@ dev/icon/out/
 forge-*/build/
 forge-*/run/
 forge-*/.gradle/
+
+dev/preview/out/

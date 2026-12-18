@@ -2,7 +2,6 @@ package io.github.profetgit.countryroads.platform.neoforge;
 
 //? neoforge {
 /*import io.github.profetgit.countryroads.CountryRoads;
-import io.github.profetgit.countryroads.client.ConfigScreen;
 import io.github.profetgit.countryroads.client.CountryRoadsClient;
 import io.github.profetgit.countryroads.path.PathNotice;
 import net.minecraft.resources.Identifier;
@@ -17,11 +16,12 @@ import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 @Mod(value = CountryRoads.ID, dist = Dist.CLIENT)
 public final class NeoForgeClientEntry {
     public NeoForgeClientEntry(IEventBus modBus, ModContainer container) {
+        CountryRoadsClient.init();
         PathNotice.RECEIVE = CountryRoadsClient::receive;
         io.github.profetgit.countryroads.plan.Workers.inClient = true;
         modBus.addListener(RegisterGuiLayersEvent.class, event -> event.registerAbove(VanillaGuiLayers.CROSSHAIR,
             Identifier.fromNamespaceAndPath(CountryRoads.ID, "path_card"), CountryRoadsClient::drawHud));
-        container.registerExtensionPoint(IConfigScreenFactory.class, (mod, parent) -> new ConfigScreen(parent));
+        container.registerExtensionPoint(IConfigScreenFactory.class, (mod, parent) -> CountryRoadsClient.configScreen(parent));
     }
 }
 *///?}

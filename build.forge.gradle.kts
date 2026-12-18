@@ -89,7 +89,10 @@ tasks.test {
 }
 
 // 26.1.2 is older than the 26.2 names the sources use: dev/renames.json + renames-common.json entries for "<26.2"
-if (mc == "26.1.2") {
+if (mc == "26.1.2" || mc == "26.4") {
     extra["mcVersion"] = mc
     apply(from = rootProject.file("../../tools/Backport/renames.gradle.kts"))
 }
+
+// The shared Profet settings screen, nested in the jar (tools/ProfetSettings/STATUS.md); 26.3 only for now
+if (mc == "26.3" || mc == "26.4") apply(from = rootProject.file("../../tools/ProfetSettings/mod/consumer.gradle.kts"))

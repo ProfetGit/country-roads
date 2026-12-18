@@ -52,7 +52,9 @@ public final class FeatureRules {
             if (c.getName().startsWith("net.minecraft.")) return false;
             for (Class<?> k = c; k != null && k != Object.class; k = k.getSuperclass()) {
                 String n = k.getSimpleName();
-                if (n.contains("Tree") || n.contains("Log") || n.contains("Mushroom") || n.contains("Fungus")) return true;
+                // TemplateFeature: ReTerraForged builds its trees from saved models
+                if (n.contains("Tree") || n.contains("Log") || n.contains("Mushroom") || n.contains("Fungus") || n.contains("Bush") || n.equals("TemplateFeature"))
+                    return true;
             }
             return false;
         }

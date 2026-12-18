@@ -1,10 +1,13 @@
 package io.github.profetgit.countryroads.plan;
 
 import io.github.profetgit.countryroads.paint.Palette;
+import io.github.profetgit.countryroads.paint.RoadStyle;
 import io.github.profetgit.countryroads.route.Router;
 import io.github.profetgit.countryroads.world.TerrainSampler;
 import io.github.profetgit.countryroads.world.VillageOracle;
+import io.github.profetgit.countryroads.dev.UglyCheck;
 import java.util.ArrayList;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import java.util.List;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
@@ -111,13 +114,82 @@ public final class Planner {
     }
 
     public EdgePlan plan(Edge e, List<EdgePlan> trunkPlans) {
-        boolean[] picked = new boolean[1];
-        EdgePlan p = plan(e, trunkPlans, true, picked);
-        // a dry village exit the coarse router cannot reach (its cells saw the lake around it): the nearer exit as before
-        return p == null && picked[0] ? plan(e, trunkPlans, false, picked) : p;
+        EdgePlan best = route(e, trunkPlans, new it.unimi.dsi.fastutil.longs.LongOpenHashSet(), 0, 0);
+        if (best == null || !shaped()) return best;
+        // a road with a fault (a slot, a wall, a loop round a village...) goes another way. Each step tries the closed
+        // ground and two other village exits side by side; they are judged in a fixed order, so a seed always gets
+        // the same road
+        List<int[]> bad = UglyCheck.faults(terrain, oracle, best, trunkPlans);
+        if (bad.isEmpty() || ROUNDS == 0) return best;
+        int length = best.length();
+        Attempt least = new Attempt(best, bad);
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet closed = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        long t = System.nanoTime();
+        String kinds = TRACE_RETRIES ? String.valueOf(bad.size()) : null;
+        for (int round = 0; round < ROUNDS && !least.bad.isEmpty(); round++) {
+            // wider each time round: the same slope a few blocks along is no better
+            int reach = 1 + round / 2;
+            for (int[] at : bad)
+                for (int dx = -reach; dx <= reach; dx++)
+                    for (int dz = -reach; dz <= reach; dz++)
+                        closed.add(Router.cellKey(Math.floorDiv(at[0], Router.CELL) + dx, Math.floorDiv(at[1], Router.CELL) + dz));
+            var ground = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(closed);
+            List<java.util.concurrent.CompletableFuture<Attempt>> side = new ArrayList<>();
+            for (int k = round * 2; k < Math.min(EXITS.length, round * 2 + 2); k++) {
+                int[] turn = EXITS[k];
+                side.add(java.util.concurrent.CompletableFuture.supplyAsync(
+                    () -> attempt(e, trunkPlans, new it.unimi.dsi.fastutil.longs.LongOpenHashSet(), turn[0], turn[1]), RETRY));
+            }
+            Attempt round0 = attempt(e, trunkPlans, ground, 0, 0);
+            for (int k = -1; k < side.size() && !least.bad.isEmpty(); k++) {
+                Attempt next = k < 0 ? round0 : side.get(k).join();
+                if (next == null) continue;
+                if (TRACE_RETRIES) kinds += " " + round + (k < 0 ? "r" : "x" + k) + "=" + next.bad.size() + "/" + (System.nanoTime() - t) / 1_000_000;
+                if (next.bad.size() < least.bad.size() && next.plan.length() <= length * DETOUR + 64) least = next;
+            }
+            if (round0 == null) break;
+            bad = round0.bad;
+            if (bad.isEmpty()) break;
+        }
+        if (TRACE_RETRIES) io.github.profetgit.countryroads.CountryRoads.LOG.info("CR-RETRY " + e.a().pos().toShortString() + "->" + e.b().pos().toShortString() + " left=" + least.bad.size() + " : " + kinds);
+        return least.plan;
     }
 
-    private EdgePlan plan(Edge e, List<EdgePlan> trunkPlans, boolean dryDocks, boolean[] picked) {
+    private record Attempt(EdgePlan plan, List<int[]> bad) {}
+
+    private Attempt attempt(Edge e, List<EdgePlan> trunkPlans, it.unimi.dsi.fastutil.longs.LongOpenHashSet closed, int turnA, int turnB) {
+        EdgePlan p = route(e, trunkPlans, closed, turnA, turnB);
+        return p == null ? null : new Attempt(p, UglyCheck.faults(terrain, oracle, p, trunkPlans));
+    }
+
+    /** Its own threads: a retry never waits on a planner, so planners may wait on these. */
+    private static final java.util.concurrent.ExecutorService RETRY = Workers.pool(Workers.samplers(), Workers.factory("CountryRoads-retry"));
+
+    private static final boolean TRACE_RETRIES = Boolean.getBoolean("countryroads.traceRetries");
+
+    /** Degrees the direction toward the other village is turned by when picking each end's street. */
+    private static final int[][] EXITS = {{90, 0}, {-90, 0}, {0, 90}, {0, -90}, {180, 0}, {0, 180}};
+
+    /** `to` swung `degrees` around `around`. */
+    private static BlockPos swung(BlockPos to, BlockPos around, int degrees) {
+        if (degrees == 0) return to;
+        double r = Math.toRadians(degrees), dx = to.getX() - around.getX(), dz = to.getZ() - around.getZ();
+        return new BlockPos((int) Math.round(around.getX() + dx * Math.cos(r) - dz * Math.sin(r)), to.getY(),
+            (int) Math.round(around.getZ() + dx * Math.sin(r) + dz * Math.cos(r)));
+    }
+
+    private static final int ROUNDS = Integer.getInteger("countryroads.rounds", 6);
+    private static final double DETOUR = 1.6;
+
+    private EdgePlan route(Edge e, List<EdgePlan> trunkPlans, it.unimi.dsi.fastutil.longs.LongOpenHashSet closed, int turnA, int turnB) {
+        boolean[] picked = new boolean[1];
+        EdgePlan p = plan(e, trunkPlans, true, picked, closed, turnA, turnB);
+        // a dry village exit the coarse router cannot reach (its cells saw the lake around it): the nearer exit as before
+        return p == null && picked[0] ? plan(e, trunkPlans, false, picked, closed, turnA, turnB) : p;
+    }
+
+    private EdgePlan plan(Edge e, List<EdgePlan> trunkPlans, boolean dryDocks, boolean[] picked,
+                          it.unimi.dsi.fastutil.longs.LongOpenHashSet closed, int turnA, int turnB) {
         long t0 = System.nanoTime();
         VillageOracle.Footprint fa = oracle.footprint(e.a()), fb = oracle.footprint(e.b());
         int[] ja = e.a().destination() ? destinationJoin(fa, e.b()) : joinPoint(fa, e.a(), e.b());
@@ -137,14 +209,16 @@ public final class Planner {
         if (trunkB != null) jb = new int[]{(int) Math.floor(trunkB.p.x[trunkB.end()]), (int) Math.floor(trunkB.p.z[trunkB.end()])};
         Docking.Connector ca = null, cb = null;
         if (trunkA == null && !e.a().destination()) {
-            ca = Docking.connect(fa, e.b().pos().getX(), e.b().pos().getZ(), dryDocks ? terrain : null);
+            BlockPos toward = swung(e.b().pos(), e.a().pos(), turnA);
+            ca = Docking.connect(fa, toward.getX(), toward.getZ(), dryDocks ? terrain : null);
             if (ca == null && !fa.bands().isEmpty())
                 io.github.profetgit.countryroads.CountryRoads.LOG.info("CR-DOCK-MISS village " + e.a().pos().toShortString() + " bands=" + fa.bands().size() + " pieces=" + fa.pieces().size() + " toward " + e.b().pos().toShortString());
             if (ca != null) ja = new int[]{ca.exitX(), ca.exitZ()};
             picked[0] |= ca != null && ca.dryPick();
         }
         if (trunkB == null && !e.b().destination()) {
-            cb = Docking.connect(fb, e.a().pos().getX(), e.a().pos().getZ(), dryDocks ? terrain : null);
+            BlockPos toward = swung(e.a().pos(), e.b().pos(), turnB);
+            cb = Docking.connect(fb, toward.getX(), toward.getZ(), dryDocks ? terrain : null);
             if (cb == null && !fb.bands().isEmpty())
                 io.github.profetgit.countryroads.CountryRoads.LOG.info("CR-DOCK-MISS village " + e.b().pos().toShortString() + " bands=" + fb.bands().size() + " pieces=" + fb.pieces().size() + " toward " + e.a().pos().toShortString());
             if (cb != null) jb = new int[]{cb.exitX(), cb.exitZ()};
@@ -158,6 +232,7 @@ public final class Planner {
         if (e.a().destination()) own.addAll(fa.pieces());
         if (e.b().destination()) own.addAll(fb.pieces());
         it.unimi.dsi.fastutil.longs.LongOpenHashSet avoid = avoidCells(ja, jb, ellipse(e.length()), own);
+        avoid.addAll(closed);
         int gi = Math.floorDiv(jb[0], Router.CELL), gj = Math.floorDiv(jb[1], Router.CELL);
         var goal = terrain.sample(gi * Router.CELL + Router.CELL / 2, gj * Router.CELL + Router.CELL / 2);
         if (goal.ocean() && goal.wet() && (gi != Math.floorDiv(ja[0], Router.CELL) || gj != Math.floorDiv(ja[1], Router.CELL)))
@@ -167,12 +242,48 @@ public final class Planner {
         double straight = Math.hypot(jb[0] - ja[0], jb[1] - ja[1]);
         if (r.cost() > straight * 10 * 14) return noPlan(e, "route cost " + r.cost() + " over " + Math.round(straight * 140));
 
-        List<double[]> pts = new ArrayList<>();
-        for (int[] p : r.points()) pts.add(new double[]{p[0] + 0.5, p[1] + 0.5});
-        pts.set(0, new double[]{ja[0] + 0.5, ja[1] + 0.5});
-        pts.set(pts.size() - 1, new double[]{jb[0] + 0.5, jb[1] + 0.5});
-        for (int k = 0; k < 4; k++) pts = chaikin(pts);
-        List<double[]> line = resample(pts, 1.0);
+        List<double[]> line = routeLine(r, ja, jb);
+        // revision 6: a road that leaves by one street and then comes back past another one leaves from that one instead
+        // (it went out east, crossed the water, turned and crossed it again)
+        if (revision >= 6 && (ca != null || trunkA != null)) {
+            double[] back = backAtVillage(line, fa, ca != null ? ca.cells().size() : 0);
+            Docking.Connector again = back == null ? null : Docking.connect(fa, (int) Math.floor(back[0]), (int) Math.floor(back[1]), null);
+            if (again != null && (again.exitX() != ja[0] || again.exitZ() != ja[1])) {
+                int[] from = {again.exitX(), again.exitZ()};
+                var around = avoidCells(from, jb, ellipse(e.length()), own);
+                around.addAll(closed);
+                Router.Result r2 = router.route(from[0], from[1], jb[0], jb[1], ellipse(e.length()), trunkCells::contains, around::contains);
+                if (TRACE_BRIDGES) io.github.profetgit.countryroads.CountryRoads.LOG.info("CR-BACK " + e.a().pos().toShortString() + "->" + e.b().pos().toShortString()
+                    + " back " + (int) back[0] + "," + (int) back[1] + " exit " + ja[0] + "," + ja[1] + " again " + from[0] + "," + from[1] + " cost " + r.cost() + " -> " + (r2 == null ? "none" : r2.cost()));
+                // not to a street so close to the water that the road cannot climb to the bridge deck
+                if (r2 != null && r2.cost() < r.cost() && climbs(routeLine(r2, from, jb), from)) {
+                    ca = again;
+                    trunkA = null;
+                    ja = from;
+                    r = r2;
+                    line = routeLine(r, ja, jb);
+                }
+            }
+        }
+        // revision 6: a road that runs on past its village's streets starts at the last one it crosses, not at the first
+        boolean atStreetA = false, atStreetB = false;
+        if (revision >= 6) {
+            int[] cut = e.a().destination() ? null : lastStreet(line, fa);
+            if (cut != null) {
+                line = fromStreet(line, cut);
+                ca = null;
+                atStreetA = true;
+            }
+            java.util.Collections.reverse(line);
+            cut = e.b().destination() ? null : lastStreet(line, fb);
+            if (cut != null) {
+                line = fromStreet(line, cut);
+                cb = null;
+                atStreetB = true;
+            }
+            java.util.Collections.reverse(line);
+        }
+        if (revision >= 6) cutHairpins(line, fa, fb);
         if (line.size() > straight * 2.3 + 64) return noPlan(e, "route length " + line.size() + " for straight " + Math.round(straight));
         int connA = 0, connB = 0;
         if (ca != null) {
@@ -310,17 +421,21 @@ public final class Planner {
             }
         }
 
+        // revision 6: a long straight stretch winds gently, as a track people walked would
+        if (revision >= 6) meander(line, pinY, onTrunk, connA, connB, e.seed(), avoid);
+        if (shaped()) oneCrossing(line, pinY, onTrunk, connA, connB, fa, fb);
+        if (shaped()) roundKinks(line, pinY, onTrunk, connA, connB, fa, fb);
         // revision 2: the stretch easing into or out of a shared one overlaps the other road before it is on it, and takes
         // its height there like a short crossing does (a road met another at a Y junction 1.5 blocks below it)
         if (revision >= 2 && !Boolean.getBoolean("countryroads.noOverlapPin"))
             for (Trunk t : trunks) pinOverlap(line, pinY, pinKind, t.p, connA, connB);
         if (!Boolean.getBoolean("countryroads.noNudge")) nudgeOffFlanks(line, pinY, connA, connB, trunks);
         int start = 0, end = line.size() - 1;
-        if (ca == null) {
+        if (ca == null && !atStreetA) {
             while (start < end && fa.contains((int) Math.floor(line.get(start)[0]), (int) Math.floor(line.get(start)[1]), 1)) start++;
             start = Math.max(0, start - 1);
         }
-        if (cb == null) {
+        if (cb == null && !atStreetB) {
             while (end > start && fb.contains((int) Math.floor(line.get(end)[0]), (int) Math.floor(line.get(end)[1]), 1)) end--;
             end = Math.min(line.size() - 1, end + 1);
         }
@@ -368,7 +483,7 @@ public final class Planner {
                 io.github.profetgit.countryroads.CountryRoads.LOG.info("CR-TRACEY plan " + e.a().pos().toShortString() + "->" + e.b().pos().toShortString() + " n=" + n + " range " + lo + ".." + hi);
             }
         }
-        profile(ground, water, river, kind, pin, kindPin, connA, connB);
+        profile(ground, water, river, kind, pin, kindPin, connA, connB, shaped());
         // crossings only grow from round to round (a crossing that flipped between two extents never settled)
         boolean[] crossing = new boolean[n];
         byte[] use = new byte[n];
@@ -393,14 +508,20 @@ public final class Planner {
                 int bx = (int) Math.floor(px), bz = (int) Math.floor(pz);
                 return fa.inOther(bx, bz, 2) || fb.inOther(bx, bz, 2) || nearTrunk(trunks, px, pz);
             }, (px, pz) -> terrain.sample((int) Math.floor(px), (int) Math.floor(pz)).wet());
+            // a slanted crossing forced onto a world axis turned a right angle on the water: it stays slanted
+            if (shaped() && cornered(x, z, x0, z0)) {
+                System.arraycopy(x0, 0, x, 0, n);
+                System.arraycopy(z0, 0, z, 0, n);
+                break;
+            }
             for (int i = 0; i < n; i++) if (moved[i]) sampleAt(i, x, z, ground, water, river);
-            profile(ground, water, river, kind, pin, kindPin, connA, connB);
+            profile(ground, water, river, kind, pin, kindPin, connA, connB, shaped());
         }
         for (int i = 0; i < n; i += 16) {
             byte w = Palette.wood(terrain.biome((int) x[i], (int) water[i], (int) z[i]));
             for (int k = i; k < Math.min(n, i + 16); k++) wood[k] = w;
         }
-        float[] y = profile(ground, water, river, kind, pin, kindPin, connA, connB);
+        float[] y = profile(ground, water, river, kind, pin, kindPin, connA, connB, shaped());
         if (TRACE_BRIDGES) {
             StringBuilder w = new StringBuilder();
             for (int q = 0; q < Math.min(n, 80); q++) w.append(water[q] > ground[q] ? "GCBWT".charAt(kind[q]) : Character.toLowerCase("GCBWT".charAt(kind[q]))).append(Math.round(y[q])).append(Float.isNaN(pin[q]) ? "" : "p").append(' ');
@@ -431,7 +552,7 @@ public final class Planner {
         // profiled once more: the axis line runs on over the water past the crossing and its ease swings the road beside
         // it, and ground samples moved out onto a lake kept their kind: the painter filled them up from the bed (a cobble
         // wall under the water beside a stone bridge). Once only: chording again what this profile finds bent ran away
-        if (anyChord) y = profile(ground, water, river, kind, pin, kindPin, connA, connB);
+        if (anyChord) y = profile(ground, water, river, kind, pin, kindPin, connA, connB, shaped());
         if (!OLD_DECK) {
             boolean[] laid = straightDecks(x, z, kind, pin, (px, pz) -> {
                 int bx = (int) Math.floor(px), bz = (int) Math.floor(pz);
@@ -439,24 +560,73 @@ public final class Planner {
             });
             for (int i = 0; i < n; i++) if (laid[i]) sampleAt(i, x, z, ground, water, river);
         }
+        // kinks the straightened crossings left in the road either side of them
+        if (shaped()) {
+            List<double[]> now = new ArrayList<>(n);
+            float[] hold = new float[n];
+            for (int i = 0; i < n; i++) {
+                now.add(new double[]{x[i], z[i]});
+                boolean deck = false;
+                for (int k = Math.max(0, i - 2); k <= Math.min(n - 1, i + 2); k++) deck |= kind[k] != EdgePlan.GROUND;
+                hold[i] = deck ? 0 : pin[i];
+            }
+            roundKinks(now, hold, shared, connA, connB, fa, fb);
+            boolean moved = false;
+            for (int i = 0; i < n; i++) {
+                double[] q = now.get(i);
+                if (Math.abs(q[0] - x[i]) < 0.01 && Math.abs(q[1] - z[i]) < 0.01) continue;
+                x[i] = q[0];
+                z[i] = q[1];
+                sampleAt(i, x, z, ground, water, river);
+                moved = true;
+            }
+            if (moved) y = profile(ground, water, river, kind, pin, kindPin, connA, connB, true);
+        }
         traceY("final-profile", y, pin, kind);
         foldBends(x, z, y, kind, pin, connA, connB, revision >= 2, revision >= 5);
         traceY("foldBends", y, pin, kind);
+        // the regrades and moved samples can leave the road a jump away from a deck: the ground beside it gives, a block a sample
+        if (shaped()) {
+            for (int i = 1; i < n; i++)
+                if (kind[i] == EdgePlan.GROUND && Float.isNaN(pin[i])) y[i] = Math.clamp(y[i], y[i - 1] - 1, y[i - 1] + 1);
+            for (int i = n - 2; i >= 0; i--)
+                if (kind[i] == EdgePlan.GROUND && Float.isNaN(pin[i])) y[i] = Math.clamp(y[i], y[i + 1] - 1, y[i + 1] + 1);
+        }
         TRACE_Y.remove();
         // inside a village the road is never a tunnel or a trestle: it climbs the slope on the ground like the street
         for (int i = 0; i < n; i++)
             if ((i < connA || i >= n - connB) && water[i] <= ground[i] && (kind[i] == EdgePlan.TUNNEL || kind[i] == EdgePlan.BRIDGE)) kind[i] = EdgePlan.GROUND;
         long seed = e.seed();
         double p1 = (seed & 0xffff) / 65536.0 * Math.PI * 2, p2 = ((seed >> 16) & 0xffff) / 65536.0 * Math.PI * 2;
-        for (int i = 0; i < n; i++) hw[i] = (float) (1.75 + 0.35 * Math.sin(i * 0.045 + p1) + 0.18 * Math.sin(i * 0.13 + p2));
+        // road-design spike (2026-11-18): LANE reproduces today's formula exactly (hwBase 1.75, wobble 1.0), so with
+        // no -Dcountryroads.style flag output is byte-identical. Other styles ease back to the lane width inside the
+        // village connectors and STYLE_EASE samples past them, so the join with the 3-wide street bands is unchanged.
+        RoadStyle style = RoadStyle.FORCED;
+        for (int i = 0; i < n; i++) {
+            double wob = 0.35 * Math.sin(i * 0.045 + p1) + 0.18 * Math.sin(i * 0.13 + p2);
+            if (style == RoadStyle.LANE) { hw[i] = (float) (style.hwBase + style.wobble * wob); continue; }
+            double styled = style.hwBase + style.wobble * wob, lane = 1.75 + wob;
+            int distA = i - connA, distB = (n - connB) - 1 - i, d = Math.min(distA, distB);
+            float t = d < 0 ? 1f : d >= STYLE_EASE ? 0f : 1f - d / (float) STYLE_EASE;
+            hw[i] = (float) (styled + (lane - styled) * t);
+        }
         // bridges keep one width: 3 deck columns between the parapets on a column-centred line
         for (int i = 0; i < n; i++) {
             int near = 99;
             for (int k = Math.max(0, i - 4); k <= Math.min(n - 1, i + 4); k++) if (kind[k] == EdgePlan.BRIDGE) near = Math.min(near, Math.abs(k - i));
             if (near < 99) hw[i] += (BRIDGE_HW - hw[i]) * Math.min(1f, (5 - near) / 4f);
         }
+        // a boardwalk is a single layer just over still water: lifted higher (a fold or a high bank) it hung in the air
+        if (revision >= 6)
+            for (int i = 0; i < n; i++)
+                if (kind[i] == EdgePlan.BOARDWALK && y[i] > water[i] + 2.25f) {
+                    for (int k = i; k >= 0 && kind[k] == EdgePlan.BOARDWALK; k--) kind[k] = EdgePlan.BRIDGE;
+                    for (int k = i + 1; k < n && kind[k] == EdgePlan.BOARDWALK; k++) kind[k] = EdgePlan.BRIDGE;
+                }
         EdgePlan plan = new EdgePlan(e, x, z, y, hw, kind, wood, System.nanoTime() - t0);
         plan.shared = shared;
+        plan.pinned = new boolean[n];
+        for (int i = 0; i < n; i++) plan.pinned[i] = !Float.isNaN(pin[i]);
         plan.ground = ground.clone();
         plan.wet = new boolean[n];
         for (int i = 0; i < n; i++) plan.wet[i] = water[i] > ground[i];
@@ -510,6 +680,8 @@ public final class Planner {
     }
 
     static final float BRIDGE_HW = 1.75f;
+    /** Samples past a village connector over which a non-LANE style's width eases back to the lane's (road-design spike). */
+    static final int STYLE_EASE = 12;
     /** Samples beyond a stone bridge's ends whose too-high fill becomes a masonry abutment instead of a timber trestle. */
     static final int APPROACH = 14;
 
@@ -1136,6 +1308,11 @@ public final class Planner {
     static final float CONN_GRADE = 0.75f;
 
     static float[] profile(float[] ground, float[] water, boolean[] river, byte[] kind, float[] pin, byte[] pinKind, int connA, int connB) {
+        return profile(ground, water, river, kind, pin, pinKind, connA, connB, false);
+    }
+
+    /** hug (revision 6): the road stays with the land, climbing steeper rather than sinking into or towering over it. */
+    static float[] profile(float[] ground, float[] water, boolean[] river, byte[] kind, float[] pin, byte[] pinKind, int connA, int connB, boolean hug) {
         int n = ground.length;
         // next to a pinned stretch (a shared road's fixed heights) the road may climb like a village connector: a bridge
         // ending a few samples before a shared stretch at water level could not come down to it at the normal grade
@@ -1214,10 +1391,23 @@ public final class Planner {
                     if (j - i + 1 > STONE_BRIDGE && !Float.isNaN(low) && low >= deck + 1) deck += 3;
                     // a gorge (both banks high): the deck spans it near bank height rather than the road diving in
                     if (!Float.isNaN(low) && low - BANK_CUT > deck) deck = low - BANK_CUT;
+                    if (TRACE_BRIDGES) io.github.profetgit.countryroads.CountryRoads.LOG.info("CR-DECK n=" + n + " " + i + ".." + j + " hA=" + hA + " hB=" + hB + " deck=" + deck + " connB=" + connB);
                     for (int k = i; k <= j; k++) {
                         base[k] = deck;
                         fixed[k] = true;
                     }
+                }
+                // near a village or a shared road the deck still stays at the water when the road can ramp down from it: left
+                // free it was dragged up to hill height and dropped to the village down an 11-block wall
+                if (hug && kind[i] == EdgePlan.BRIDGE && pinned) {
+                    boolean reach = true;
+                    for (int k = 0; k < n && reach; k++)
+                        if (!Float.isNaN(pin[k])) reach = Math.abs(pin[k] - deck) <= CONN_GRADE * Math.max(0, Math.max(i - k, k - j)) + 1;
+                    if (reach)
+                        for (int k = i; k <= j; k++) {
+                            base[k] = deck;
+                            fixed[k] = true;
+                        }
                 }
                 for (int k = i; k <= j; k++) y[k] = deck;
             }
@@ -1236,6 +1426,10 @@ public final class Planner {
                 if (Float.isNaN(pin[i]) && !fixed[i]) y[i] = Math.clamp(y[i], y[i + 1] - g, y[i + 1] + g);
             }
         }
+        if (hug) hug(y, ground, water, kind, pin, fixed);
+        float[] up = new float[n];
+        java.util.Arrays.fill(up, MAX_GRADE);
+        if (hug) for (int i = 1; i < n; i++) up[i] = Math.max(MAX_GRADE, Math.abs(y[i] - y[i - 1]));
         // dry stretches far below the ground are tunnels, far above it trestle bridges
         for (int i = 0; i < n; i++) {
             if (kind[i] != EdgePlan.GROUND || !Float.isNaN(pin[i])) continue;
@@ -1286,9 +1480,9 @@ public final class Planner {
             }
             if (!changed) break;
             for (int i = 1; i < n; i++)
-                if (kind[i] == EdgePlan.GROUND && Float.isNaN(pin[i])) y[i] = Math.max(y[i], y[i - 1] - (pinNear[i] || i < connA || i >= n - connB ? CONN_GRADE : i < 24 || i > n - 25 ? 0.5f : MAX_GRADE));
+                if (kind[i] == EdgePlan.GROUND && Float.isNaN(pin[i])) y[i] = Math.max(y[i], y[i - 1] - Math.max(up[i], pinNear[i] || i < connA || i >= n - connB ? CONN_GRADE : i < 24 || i > n - 25 ? 0.5f : MAX_GRADE));
             for (int i = n - 2; i >= 0; i--)
-                if (kind[i] == EdgePlan.GROUND && Float.isNaN(pin[i])) y[i] = Math.max(y[i], y[i + 1] - (pinNear[i] || i < connA || i >= n - connB ? CONN_GRADE : i < 24 || i > n - 25 ? 0.5f : MAX_GRADE));
+                if (kind[i] == EdgePlan.GROUND && Float.isNaN(pin[i])) y[i] = Math.max(y[i], y[i + 1] - Math.max(up[i + 1 < n ? i + 1 : i], pinNear[i] || i < connA || i >= n - connB ? CONN_GRADE : i < 24 || i > n - 25 ? 0.5f : MAX_GRADE));
             for (int i = 0; i < n; i++)
                 if (kind[i] == EdgePlan.GROUND && Float.isNaN(pin[i]) && y[i] > ground[i] + 5) kind[i] = EdgePlan.BRIDGE;
         }
@@ -1306,7 +1500,7 @@ public final class Planner {
                     int e = k;
                     while (e + 1 < j && water[e + 1] <= ground[e + 1]) e++;
                     boolean free = true;
-                    for (int q = k; q <= e; q++) free &= Float.isNaN(pin[q]);
+                    for (int q = k; q <= e; q++) free &= Float.isNaN(pin[q]) && !(hug && y[q] - ground[q] > 7);
                     // both bridges left must be real ones (a split that left a 2-sample crossing beside a raised deck made a step)
                     if (e - k + 1 >= SPLIT_LAND && free && k - i >= MIN_TRESTLE && j - e >= MIN_TRESTLE) {
                         float left = y[k - 1], right = y[e + 1];
@@ -1327,7 +1521,7 @@ public final class Planner {
             while (j + 1 < n && kind[j + 1] == kind[i]) j++;
             if (kind[i] == EdgePlan.BRIDGE && j - i + 1 < MIN_TRESTLE) {
                 boolean wet = false;
-                for (int k = i; k <= j; k++) wet |= water[k] > ground[k];
+                for (int k = i; k <= j; k++) wet |= water[k] > ground[k] || hug && y[k] - ground[k] > 7;
                 if (!wet) for (int k = i; k <= j; k++) if (Float.isNaN(pin[k])) kind[k] = EdgePlan.GROUND;
             }
             i = j + 1;
@@ -1340,8 +1534,8 @@ public final class Planner {
             while (j + 1 < n && kind[j + 1] == kind[i]) j++;
             if (kind[i] == EdgePlan.BRIDGE) {
                 int a = i, b = j;
-                while (a < b - 2 && water[a] <= ground[a] && Float.isNaN(pin[a])) a++;
-                while (b > a + 2 && water[b] <= ground[b] && Float.isNaN(pin[b])) b--;
+                while (a < b - 2 && water[a] <= ground[a] && Float.isNaN(pin[a]) && !(hug && y[a] - ground[a] > 7)) a++;
+                while (b > a + 2 && water[b] <= ground[b] && Float.isNaN(pin[b]) && !(hug && y[b] - ground[b] > 7)) b--;
                 // only where the end meets ordinary ground (a level dry end beside a boardwalk left a 4-block step)
                 if (water[a] > ground[a] || water[b] > ground[b]) {
                     if (i == 0 || kind[i - 1] == EdgePlan.GROUND) for (int k = i; k < a; k++) kind[k] = EdgePlan.GROUND;
@@ -1358,7 +1552,7 @@ public final class Planner {
             while (j + 1 < n && kind[j + 1] == kind[i]) j++;
             if (kind[i] == EdgePlan.BRIDGE && j - i + 1 < MIN_TRESTLE) {
                 boolean free = true;
-                for (int k = i; k <= j; k++) free &= Float.isNaN(pin[k]);
+                for (int k = i; k <= j; k++) free &= Float.isNaN(pin[k]) && !(hug && y[k] - ground[k] > 7);
                 if (free) {
                     for (int k = i; k <= j; k++) kind[k] = EdgePlan.GROUND;
                     tiny = true;
@@ -1370,12 +1564,104 @@ public final class Planner {
         if (tiny)
             for (int pass = 0; pass < 2; pass++) {
                 for (int i = 1; i < n; i++)
-                    if (kind[i] == EdgePlan.GROUND && Float.isNaN(pin[i])) y[i] = Math.max(y[i], y[i - 1] - (pinNear[i] || i < connA || i >= n - connB ? CONN_GRADE : MAX_GRADE));
+                    if (kind[i] == EdgePlan.GROUND && Float.isNaN(pin[i])) y[i] = Math.max(y[i], y[i - 1] - Math.max(up[i], pinNear[i] || i < connA || i >= n - connB ? CONN_GRADE : MAX_GRADE));
                 for (int i = n - 2; i >= 0; i--)
-                    if (kind[i] == EdgePlan.GROUND && Float.isNaN(pin[i])) y[i] = Math.max(y[i], y[i + 1] - (pinNear[i] || i < connA || i >= n - connB ? CONN_GRADE : MAX_GRADE));
+                    if (kind[i] == EdgePlan.GROUND && Float.isNaN(pin[i])) y[i] = Math.max(y[i], y[i + 1] - Math.max(up[i + 1 < n ? i + 1 : i], pinNear[i] || i < connA || i >= n - connB ? CONN_GRADE : MAX_GRADE));
             }
         traceY("end", y, pin, kind);
         return y;
+    }
+
+    /** Blocks the road may sit below or above the land before it takes a steeper grade instead. */
+    static final float HUG = 4;
+
+    /** Narrow cracks up to this wide are bridged rather than followed down. */
+    static final int GAP = 8;
+
+    /** The ground a road should keep to: single spires dropped, narrow cracks closed. */
+    private static float[] land(float[] ground) {
+        int n = ground.length;
+        float[] mid = new float[n], high = new float[n], out = new float[n];
+        float[] five = new float[5];
+        for (int i = 0; i < n; i++) {
+            for (int k = 0; k < 5; k++) five[k] = ground[Math.clamp(i + k - 2, 0, n - 1)];
+            java.util.Arrays.sort(five);
+            mid[i] = five[2];
+        }
+        for (int i = 0; i < n; i++) {
+            high[i] = mid[i];
+            for (int k = Math.max(0, i - GAP); k <= Math.min(n - 1, i + GAP); k++) high[i] = Math.max(high[i], mid[k]);
+        }
+        for (int i = 0; i < n; i++) {
+            out[i] = high[i];
+            for (int k = Math.max(0, i - GAP); k <= Math.min(n - 1, i + GAP); k++) out[i] = Math.min(out[i], high[k]);
+        }
+        return out;
+    }
+
+    static void hug(float[] y, float[] ground, float[] water, byte[] kind, float[] pin, boolean[] fixed) {
+        int n = y.length;
+        float[] land = land(ground);
+        boolean[] held = new boolean[n], bore = new boolean[n];
+        for (int i = 0; i < n; i++) held[i] = fixed[i] || !Float.isNaN(pin[i]);
+        // a deck set so high that the road cannot get down from it to the next fixed height comes down instead
+        for (int i = 0; i < n; ) {
+            int j = i;
+            while (j + 1 < n && fixed[j + 1] == fixed[i]) j++;
+            if (fixed[i]) {
+                float most = Float.MAX_VALUE, deck = y[i], water0 = -1e9f;
+                for (int k = 0; k < n; k++)
+                    if ((k < i || k > j) && held[k]) most = Math.min(most, y[k] + CONN_GRADE * (k < i ? i - k : k - j));
+                for (int k = i; k <= j; k++) if (water[k] > ground[k]) water0 = Math.max(water0, water[k]);
+                if (most < deck) for (int k = i; k <= j; k++) if (Float.isNaN(pin[k])) y[k] = Math.max(most, water0 + 2);
+            }
+            i = j + 1;
+        }
+        // a real mountain is still gone through, not over
+        for (int i = 0; i < n; ) {
+            int j = i;
+            while (j < n && !held[j] && kind[j] == EdgePlan.GROUND && y[j] < ground[j] - 9) j++;
+            if (j - i >= 24) java.util.Arrays.fill(bore, i, j, true);
+            i = j + 1;
+        }
+        boolean[] junction = new boolean[n];
+        for (int i = 1; i < n - 1; i++)
+            if (!Float.isNaN(pin[i])) java.util.Arrays.fill(junction, Math.max(0, i - 24), Math.min(n, i + 25), true);
+        float[] out = y.clone();
+        for (float g : new float[]{MAX_GRADE, 0.5f, CONN_GRADE}) {
+            float[] grade = new float[n];
+            float[] up = new float[n], down = new float[n], floor = new float[n], roof = new float[n];
+            for (int i = 0; i < n; i++) {
+                boolean free = !held[i] && !bore[i] && kind[i] == EdgePlan.GROUND && water[i] <= ground[i];
+                up[i] = down[i] = free ? Math.clamp(y[i], land[i] - HUG, land[i] + HUG) : y[i];
+                // beside a shared road the climb stays gentle: the other road's columns there take heights a sample apart
+                grade[i] = junction[i] ? Math.min(g, 0.5f) : g;
+                floor[i] = held[i] ? y[i] : -1e9f;
+                roof[i] = held[i] ? y[i] : 1e9f;
+            }
+            for (int i = 1; i < n; i++) {
+                up[i] = Math.max(up[i], up[i - 1] - grade[i]);
+                down[i] = Math.min(down[i], down[i - 1] + grade[i]);
+                floor[i] = Math.max(floor[i], floor[i - 1] - grade[i]);
+                roof[i] = Math.min(roof[i], roof[i - 1] + grade[i]);
+            }
+            for (int i = n - 2; i >= 0; i--) {
+                up[i] = Math.max(up[i], up[i + 1] - grade[i]);
+                down[i] = Math.min(down[i], down[i + 1] + grade[i]);
+                floor[i] = Math.max(floor[i], floor[i + 1] - grade[i]);
+                roof[i] = Math.min(roof[i], roof[i + 1] + grade[i]);
+            }
+            float worst = 0;
+            for (int i = 0; i < n; i++) {
+                if (held[i]) continue;
+                float v = (up[i] + down[i]) / 2;
+                v = floor[i] > roof[i] ? (floor[i] + roof[i]) / 2 : Math.clamp(v, floor[i], roof[i]);
+                out[i] = v;
+                if (!bore[i] && kind[i] == EdgePlan.GROUND && water[i] <= ground[i]) worst = Math.max(worst, Math.abs(v - land[i]) - HUG);
+            }
+            if (worst <= 1) break;
+        }
+        System.arraycopy(out, 0, y, 0, n);
     }
 
     /** A crossing's deck may sit this far below the lower of its two banks (a gorge); deeper and it rises toward them. */
@@ -1563,6 +1849,8 @@ public final class Planner {
                 if (!Float.isNaN(pin[i])) for (int k = Math.max(0, i - PIN_EASE); k <= Math.min(n - 1, i + PIN_EASE); k++) grade[k] = CONN_GRADE;
         }
         if (tunnels) for (int i = 0; i < n; i++) if (kind[i] == EdgePlan.TUNNEL) grade[i] = TUNNEL_FOLD_GRADE;
+        // the steeper climbs the profile took to stay with the land stay as they are
+        if (tunnels) for (int i = 1; i < n; i++) if (kind[i] == EdgePlan.GROUND && kind[i - 1] == EdgePlan.GROUND) grade[i] = Math.max(grade[i], Math.min(CONN_GRADE, Math.abs(y[i] - y[i - 1])));
         for (int round = 0; round < 8; round++) {
             boolean changed = false;
             for (int i = 0; i < n; i++) {
@@ -1707,6 +1995,285 @@ public final class Planner {
         }
         out.add(in.getLast());
         return out;
+    }
+
+    /** Straight means the line stays this close to the chord across MEANDER_WINDOW samples either side. */
+    private static final double MEANDER_STRAIGHT = 4;
+    private static final int MEANDER_WINDOW = 24, MEANDER_EASE = 16;
+
+    /**
+     * Bends long straight stretches: an offset sideways that swings left and right at uneven intervals, faded out where
+     * the road already turns, near its ends and shared stretches, and where it would step into water, up or down a
+     * bank, or into ground roads keep out of. The line is 1 block a sample.
+     */
+    private void meander(List<double[]> line, float[] pinY, boolean[] onTrunk, int connA, int connB, long seed,
+                         it.unimi.dsi.fastutil.longs.LongOpenHashSet avoid) {
+        int n = line.size();
+        if (n < 2 * MEANDER_EASE + MEANDER_WINDOW) return;
+        double[] offset = new double[n];
+        java.util.SplittableRandom random = new java.util.SplittableRandom(seed ^ 0x5EA7D1L);
+        double side = random.nextBoolean() ? 1 : -1, from = 0, was = 0;
+        for (int i = 0; i < n; ) {
+            int span = random.nextInt(20, 36);
+            double to = side * (2.5 + random.nextDouble() * 3);
+            for (int k = 0; k < span && i < n; k++, i++) offset[i] = was + (to - was) * (1 - Math.cos(Math.PI * k / span)) / 2;
+            was = to;
+            side = -side;
+        }
+        // how far each sample is from one that must stay where it is
+        double[] weight = new double[n];
+        int since = 0;
+        for (int i = 0; i < n; i++) {
+            since = i <= connA || i >= n - 1 - connB || onTrunk[i] || !Float.isNaN(pinY[i]) ? 0 : since + 1;
+            weight[i] = Math.min(1, since / (double) MEANDER_EASE);
+        }
+        since = 0;
+        for (int i = n - 1; i >= 0; i--) {
+            since = weight[i] == 0 ? 0 : since + 1;
+            weight[i] = Math.min(weight[i], since / (double) MEANDER_EASE);
+        }
+        double[] nx = new double[n], nz = new double[n];
+        for (int i = 0; i < n; i++) {
+            double[] a = line.get(Math.max(0, i - 6)), b = line.get(Math.min(n - 1, i + 6));
+            double dx = b[0] - a[0], dz = b[1] - a[1], d = Math.max(1e-6, Math.hypot(dx, dz));
+            nx[i] = -dz / d;
+            nz[i] = dx / d;
+            double[] u = line.get(Math.max(0, i - MEANDER_WINDOW)), v = line.get(Math.min(n - 1, i + MEANDER_WINDOW));
+            double cx = v[0] - u[0], cz = v[1] - u[1], len = Math.max(1e-6, Math.hypot(cx, cz));
+            double off = Math.abs((line.get(i)[0] - u[0]) * cz - (line.get(i)[1] - u[1]) * cx) / len;
+            weight[i] *= Math.max(0, Math.min(1, (MEANDER_STRAIGHT - off) / (MEANDER_STRAIGHT / 2)));
+        }
+        // ground: checked every 4th sample, the whole neighbourhood gives way
+        double[] room = new double[n];
+        java.util.Arrays.fill(room, 1);
+        for (int i = 0; i < n; i += 4) {
+            if (weight[i] == 0) continue;
+            double[] q = line.get(i);
+            var here = terrain.sample((int) Math.floor(q[0]), (int) Math.floor(q[1]));
+            double fits = 0;
+            for (double f = 1; f > 0.2; f -= 0.35) {
+                int x = (int) Math.floor(q[0] + nx[i] * offset[i] * f), z = (int) Math.floor(q[1] + nz[i] * offset[i] * f);
+                var there = terrain.sample(x, z);
+                if (!here.wet() && !there.wet() && Math.abs(there.ground() - here.ground()) <= 2
+                    && !avoid.contains(Router.cellKey(Math.floorDiv(x, Router.CELL), Math.floorDiv(z, Router.CELL)))) {
+                    fits = f;
+                    break;
+                }
+            }
+            for (int k = Math.max(0, i - 12); k <= Math.min(n - 1, i + 12); k++) room[k] = Math.min(room[k], fits);
+        }
+        double[] shift = new double[n];
+        for (int i = 0; i < n; i++) {
+            double sum = 0;
+            int m = 0;
+            for (int k = Math.max(0, i - 8); k <= Math.min(n - 1, i + 8); k++, m++) sum += weight[k] * room[k];
+            shift[i] = weight[i] == 0 ? 0 : offset[i] * Math.min(sum / m, weight[i]);
+        }
+        for (int i = 0; i < n; i++)
+            if (shift[i] != 0) {
+                double[] q = line.get(i);
+                line.set(i, new double[]{q[0] + nx[i] * shift[i], q[1] + nz[i] * shift[i]});
+            }
+    }
+
+    /** A hairpin: the road is back within this chord of where it was, after walking much further than the chord. */
+    private static final double HAIRPIN_CHORD = 24;
+
+    /**
+     * Replaces out-and-back loops of the line with the straight way across, where no house is in it and the ground at
+     * both sides is close enough in height to walk (the loop climbed or descended nothing a short cut cannot).
+     */
+    private void cutHairpins(List<double[]> line, VillageOracle.Footprint fa, VillageOracle.Footprint fb) {
+        for (int i = 0; i < line.size() - 30; i++) {
+            double[] p = line.get(i);
+            for (int j = Math.min(line.size() - 1, i + 160); j >= i + 30; j--) {
+                double[] q = line.get(j);
+                double chord = Math.hypot(q[0] - p[0], q[1] - p[1]);
+                if (chord > HAIRPIN_CHORD || j - i < 2.2 * chord + 12) continue;
+                var a = terrain.sample((int) Math.floor(p[0]), (int) Math.floor(p[1]));
+                var b = terrain.sample((int) Math.floor(q[0]), (int) Math.floor(q[1]));
+                if (Math.abs(Math.max(a.ground(), a.water()) - Math.max(b.ground(), b.water())) > 0.5 * chord + 2) continue;
+                List<double[]> across = resample(List.of(p, q), 1.0);
+                boolean house = false;
+                for (double[] c : across) house |= fa.inOther((int) Math.floor(c[0]), (int) Math.floor(c[1]), 2) || fb.inOther((int) Math.floor(c[0]), (int) Math.floor(c[1]), 2);
+                if (house) continue;
+                line.subList(i, j + 1).clear();
+                line.addAll(i, across);
+                break;
+            }
+        }
+    }
+
+    /** Water stretches of one road this close together, at an angle, are crossed by one straight line instead. */
+    private static final int CORNER_GAP = 40;
+
+    /** Two bridges at an angle (the road turned a corner over water): the road goes straight from the first to the second. */
+    private void oneCrossing(List<double[]> line, float[] pinY, boolean[] onTrunk, int connA, int connB,
+                             VillageOracle.Footprint fa, VillageOracle.Footprint fb) {
+        int n = line.size();
+        boolean[] wet = new boolean[n];
+        for (int i = 0; i < n; i++) wet[i] = terrain.sample((int) Math.floor(line.get(i)[0]), (int) Math.floor(line.get(i)[1])).wet();
+        List<int[]> runs = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            if (!wet[i]) continue;
+            int j = i;
+            while (j + 1 < n && wet[j + 1]) j++;
+            if (j - i >= 3) runs.add(new int[]{i, j});
+            i = j;
+        }
+        for (int r = 0; r + 1 < runs.size(); r++) {
+            int[] p = runs.get(r), q = runs.get(r + 1);
+            if (q[0] - p[1] > CORNER_GAP) continue;
+            int a = Math.max(Math.max(1, connA), p[0] - 6), b = Math.min(Math.min(n - 2, n - connB - 1), q[1] + 6);
+            double[] p0 = line.get(p[0]), p1 = line.get(p[1]), q0 = line.get(q[0]), q1 = line.get(q[1]);
+            double h1 = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]), h2 = Math.atan2(q1[1] - q0[1], q1[0] - q0[0]);
+            if (b - a < 8 || Math.abs(Math.toDegrees(Math.atan2(Math.sin(h2 - h1), Math.cos(h2 - h1)))) < 45) continue;
+            double[] from = line.get(a), to = line.get(b);
+            boolean ok = true;
+            for (int k = a + 1; k < b && ok; k++) {
+                double t = (k - a) / (double) (b - a);
+                int x = (int) Math.floor(from[0] + (to[0] - from[0]) * t), z = (int) Math.floor(from[1] + (to[1] - from[1]) * t);
+                ok = !onTrunk[k] && Float.isNaN(pinY[k]) && !fa.inOther(x, z, 2) && !fb.inOther(x, z, 2);
+            }
+            if (!ok) continue;
+            for (int k = a + 1; k < b; k++) {
+                double t = (k - a) / (double) (b - a);
+                line.set(k, new double[]{from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t});
+            }
+            r++;
+        }
+    }
+
+    /** -Dcountryroads.oldShape=true: the road shape before the ugly-road fixes, for comparing. */
+    private static final boolean OLD_SHAPE = Boolean.getBoolean("countryroads.oldShape");
+
+    private boolean shaped() {
+        return revision >= 6 && !OLD_SHAPE;
+    }
+
+    /** A turn over this many degrees in 8 samples is a kink, not a bend. */
+    private static final double SHARP = 95;
+
+    /**
+     * Rounds off kinks (mostly where the road leaves a village street and doubles back): the samples around each one are
+     * averaged with their neighbours until the turn is a bend. The sample count stays, pinned and house-side samples too.
+     */
+    private static void roundKinks(List<double[]> line, float[] pinY, boolean[] onTrunk, int connA, int connB,
+                                   VillageOracle.Footprint fa, VillageOracle.Footprint fb) {
+        int n = line.size();
+        for (int i = Math.max(4, connA - 3); i < Math.min(n - 4, n - connB + 3); i++) {
+            int reach = 8;
+            for (int pass = 0; pass < 300 && turn(line, i) > SHARP; pass++) {
+                if (pass % 50 == 49) reach += 4;
+                double[][] next = new double[2 * reach + 1][];
+                for (int k = -reach; k <= reach; k++) {
+                    int j = i + k;
+                    if (j < 1 || j > n - 2 || j < connA - 6 || j >= n - connB + 6 || onTrunk[j] || !Float.isNaN(pinY[j])) continue;
+                    double[] a = line.get(j - 1), b = line.get(j), c = line.get(j + 1);
+                    double x = (a[0] + 2 * b[0] + c[0]) / 4, z = (a[1] + 2 * b[1] + c[1]) / 4;
+                    if (fa.inOther((int) Math.floor(x), (int) Math.floor(z), 1) || fb.inOther((int) Math.floor(x), (int) Math.floor(z), 1)) continue;
+                    next[k + reach] = new double[]{x, z};
+                }
+                for (int k = -reach; k <= reach; k++) if (next[k + reach] != null) line.set(i + k, next[k + reach]);
+            }
+        }
+    }
+
+    /** A turn over 60 degrees within 24 samples where the line before had none. */
+    private static boolean cornered(double[] x, double[] z, double[] x0, double[] z0) {
+        for (int i = 12; i < x.length - 12; i += 2)
+            if (bend12(x, z, i) > 60 && bend12(x0, z0, i) < 40) return true;
+        return false;
+    }
+
+    private static double bend12(double[] x, double[] z, int i) {
+        double h1 = Math.atan2(z[i - 4] - z[i - 12], x[i - 4] - x[i - 12]), h2 = Math.atan2(z[i + 12] - z[i + 4], x[i + 12] - x[i + 4]);
+        return Math.abs(Math.toDegrees(Math.atan2(Math.sin(h2 - h1), Math.cos(h2 - h1))));
+    }
+
+    private static double turn(List<double[]> line, int i) {
+        double[] a = line.get(i - 4), b = line.get(i), c = line.get(i + 4);
+        double h1 = Math.atan2(b[1] - a[1], b[0] - a[0]), h2 = Math.atan2(c[1] - b[1], c[0] - b[0]);
+        return Math.abs(Math.toDegrees(Math.atan2(Math.sin(h2 - h1), Math.cos(h2 - h1))));
+    }
+
+    /** A road passing this close to a village street's column can start there. */
+    private final double STREET_REACH = OLD_SHAPE ? 6 : 16;
+
+    /**
+     * The last place early in the line where it passes one of the village's streets with room to climb from that street
+     * to a bridge deck before the first water: {sample, street x, street z}, or null.
+     */
+    private int[] lastStreet(List<double[]> line, VillageOracle.Footprint village) {
+        if (village.bands().isEmpty()) return null;
+        List<int[]> streets = village.bands().columns();
+        int[] found = null;
+        for (int i = 8; i < Math.min(line.size() / 2, shaped() ? 320 : 160); i++) {
+            double[] q = line.get(i);
+            int[] near = null;
+            double best = STREET_REACH;
+            for (int[] c : streets) {
+                double d = Math.hypot(c[0] + 0.5 - q[0], c[1] + 0.5 - q[1]);
+                if (d < best) {
+                    best = d;
+                    near = c;
+                }
+            }
+            if (near == null) continue;
+            List<double[]> way = new ArrayList<>(resample(List.of(new double[]{near[0] + 0.5, near[1] + 0.5}, q), 1.0));
+            way.addAll(line.subList(i + 1, Math.min(line.size(), i + 16)));
+            boolean house = false;
+            for (double[] c : resample(List.of(new double[]{near[0] + 0.5, near[1] + 0.5}, q), 1.0))
+                house |= shaped() && village.inOther((int) Math.floor(c[0]), (int) Math.floor(c[1]), 1);
+            if (!house && climbs(way, near)) found = new int[]{i, near[0], near[1]};
+        }
+        return found;
+    }
+
+    /** From this street column, the line has room to climb to a bridge deck before its first water. */
+    private boolean climbs(List<double[]> line, int[] street) {
+        int ground = terrain.sample(street[0], street[1]).ground();
+        for (int k = 0; k < Math.min(line.size(), 32); k++) {
+            var s = terrain.sample((int) Math.floor(line.get(k)[0]), (int) Math.floor(line.get(k)[1]));
+            // a deck stands about three over the water: the road climbs a block in two and a half
+            if (s.wet()) return k >= 2.5 * Math.max(0, s.water() + 3 - ground);
+        }
+        return true;
+    }
+
+    /** The line from the village street it passes (see lastStreet) on. */
+    private static List<double[]> fromStreet(List<double[]> line, int[] at) {
+        double[] q = line.get(at[0]);
+        List<double[]> out = new ArrayList<>(resample(List.of(new double[]{at[1] + 0.5, at[2] + 0.5}, q), 1.0));
+        out.addAll(line.subList(at[0] + 1, line.size()));
+        return out;
+    }
+
+    /** The route's cells as a smooth line, 1 block a sample, from ja to jb. */
+    private static List<double[]> routeLine(Router.Result r, int[] ja, int[] jb) {
+        List<double[]> pts = new ArrayList<>();
+        for (int[] p : r.points()) pts.add(new double[]{p[0] + 0.5, p[1] + 0.5});
+        pts.set(0, new double[]{ja[0] + 0.5, ja[1] + 0.5});
+        pts.set(pts.size() - 1, new double[]{jb[0] + 0.5, jb[1] + 0.5});
+        for (int k = 0; k < 4; k++) pts = chaikin(pts);
+        return resample(pts, 1.0);
+    }
+
+    /**
+     * The last point early in the line that is back within 24 blocks of one of the village's streets after going much
+     * further than that to get there, or null.
+     */
+    private static double[] backAtVillage(List<double[]> line, VillageOracle.Footprint village, int connector) {
+        if (village.bands().isEmpty()) return null;
+        List<int[]> streets = village.bands().columns();
+        double[] found = null;
+        for (int i = 16; i < Math.min(line.size() / 2, 160); i += 4) {
+            double[] q = line.get(i);
+            double near = Double.MAX_VALUE;
+            for (int[] c : streets) near = Math.min(near, Math.hypot(c[0] - q[0], c[1] - q[1]));
+            if (near <= 24 && i + connector > 2 * near + 24) found = q;
+        }
+        return found;
     }
 
     static List<double[]> resample(List<double[]> pts, double step) {

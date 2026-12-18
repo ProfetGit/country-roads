@@ -42,7 +42,7 @@ abstract class ChunkGateMixin {
         CompletableFuture<Void> ready;
         try {
             GenerationChunkHolder holder = cache.get(chunk.getPos().x(), chunk.getPos().z());
-            ready = RoadGate.masks(context.level(), chunk.getPos(), 0, holder == null ? 100_000 : holder.getTicketLevel());
+            ready = RoadGate.masks(context.level(), chunk.getPos(), 1, holder == null ? 100_000 : holder.getTicketLevel());
         } catch (Throwable t) {
             io.github.profetgit.countryroads.CountryRoads.LOG.error("Road gate failed for chunk {}", chunk.getPos(), t);
             return f;

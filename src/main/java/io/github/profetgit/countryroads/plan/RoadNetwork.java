@@ -47,8 +47,7 @@ public final class RoadNetwork {
      * level of a gated chunk (vanilla's own order) or the chunk distance to the nearest player, {@link #RANK_NONE}
      * without either, {@link #RANK_PREFETCH} and up for planning ahead. -Dcountryroads.fifo=true = first-come.
      */
-    private static final java.util.concurrent.ThreadPoolExecutor POOL = new java.util.concurrent.ThreadPoolExecutor(PLAN_THREADS, PLAN_THREADS,
-        0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+    private static final java.util.concurrent.ThreadPoolExecutor POOL = Workers.pool(PLAN_THREADS,
         Boolean.getBoolean("countryroads.fifo") ? new java.util.concurrent.LinkedBlockingQueue<>()
             : new java.util.concurrent.PriorityBlockingQueue<Runnable>(64, (a, b) -> {
                 int c = Long.compare(Ranked.rank(a), Ranked.rank(b));
@@ -71,8 +70,7 @@ public final class RoadNetwork {
      * Readiness lookups of the chunk gates (which roads can come near a chunk, then asking for their plans): quick
      * after a region's first lookup, so they get their own threads instead of queueing among the plans they ask for.
      */
-    private static final java.util.concurrent.ThreadPoolExecutor GATES = new java.util.concurrent.ThreadPoolExecutor(
-        Integer.getInteger("countryroads.gateThreads", 2), Integer.getInteger("countryroads.gateThreads", 2), 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+    private static final java.util.concurrent.ThreadPoolExecutor GATES = Workers.pool(Integer.getInteger("countryroads.gateThreads", 2),
         new java.util.concurrent.PriorityBlockingQueue<Runnable>(64, (a, b) -> {
             int c = Long.compare(Ranked.rank(a), Ranked.rank(b));
             return c != 0 ? c : Long.compare(Ranked.seq(a), Ranked.seq(b));
@@ -100,7 +98,7 @@ public final class RoadNetwork {
     static volatile long[] players = new long[0];
 
     /** Chessboard chunk distance from the nearest player (RANK_NONE without players). */
-    static long rankFor(int cx, int cz) {
+    public static long rankFor(int cx, int cz) {
         long best = RANK_NONE;
         for (long p : players) best = Math.min(best, Math.max(Math.abs(ChunkPos.getX(p) - cx), Math.abs(ChunkPos.getZ(p) - cz)));
         return best;
@@ -126,6 +124,10 @@ public final class RoadNetwork {
     private final ConcurrentHashMap<Edge, CompletableFuture<EdgePlan>> gated = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Edge, CompletableFuture<Edge>> fallbackOf = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, ChunkMask> masks = new ConcurrentHashMap<>();
+    /** A chunk with road on it holds about 20 KB: only the latest are kept (they are cheap to build again from the plans). */
+    private static final int MAX_ROAD_MASKS = 2048;
+    private final java.util.concurrent.ConcurrentLinkedQueue<Long> roadMasks = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private final java.util.concurrent.atomic.AtomicInteger roadMaskCount = new java.util.concurrent.atomic.AtomicInteger();
     public final AtomicLong waitNanos = new AtomicLong(), routeNanos = new AtomicLong();
     public final AtomicInteger routed = new AtomicInteger(), failed = new AtomicInteger();
 
@@ -215,7 +217,7 @@ public final class RoadNetwork {
                 if (d2 > (long) MAX_EDGE * MAX_EDGE) continue;
                 double d = Math.sqrt(d2);
                 double f = Planner.ellipse(d), minor = d / 2 * Math.sqrt(f * f - 1) + 32;
-                if (boxSegmentDistance(x0, z0, x1, z1, e) > minor) continue;
+                if (!boxSegmentWithin(x0, z0, x1, z1, e, minor)) continue;
                 if (d2 > (long) RNG_MAX * RNG_MAX ? !isLink(e) : !relativeNeighbours(e, d2, rngAll)) continue;
                 out.add(e);
             }
@@ -275,7 +277,7 @@ public final class RoadNetwork {
             Edge e = destinationEdge(d);
             if (e == null) continue;
             double dd = e.length(), f = Planner.ellipse(dd), minor = dd / 2 * Math.sqrt(f * f - 1) + 32;
-            if (boxSegmentDistance(x0, z0, x1, z1, e) <= minor) out.add(e);
+            if (boxSegmentWithin(x0, z0, x1, z1, e, minor)) out.add(e);
         }
         return out;
     }
@@ -313,7 +315,7 @@ public final class RoadNetwork {
                 long d2 = d2(e.a(), e.b());
                 if (d2 > (long) RNG_MAX * RNG_MAX) continue;
                 double dd = Math.sqrt(d2), f = Planner.ellipse(dd), minor = dd / 2 * Math.sqrt(f * f - 1) + 32;
-                if (boxSegmentDistance(x0, z0, x1, z1, e) > minor || isPrimary(e) || owners(e).isEmpty()) continue;
+                if (!boxSegmentWithin(x0, z0, x1, z1, e, minor) || isPrimary(e) || owners(e).isEmpty()) continue;
                 out.add(e);
             }
         }
@@ -444,15 +446,23 @@ public final class RoadNetwork {
         return dx * dx + dz * dz;
     }
 
-    private static double boxSegmentDistance(int x0, int z0, int x1, int z1, Edge e) {
+    /**
+     * True when the box is within limit of the edge's straight line (sampled 33 times, less 1/64 of its length). Most
+     * edges are far from the box: the segment's own bounding box rules them out without walking it.
+     */
+    private static boolean boxSegmentWithin(int x0, int z0, int x1, int z1, Edge e, double limit) {
         double ax = e.a().pos().getX(), az = e.a().pos().getZ(), bx = e.b().pos().getX(), bz = e.b().pos().getZ();
-        double best = Double.MAX_VALUE;
+        double reach = limit + Math.sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az)) / 64;
+        if (reach < 0) return false;
+        double r2 = reach * reach;
+        double gx = Math.max(Math.max(x0 - Math.max(ax, bx), 0), Math.min(ax, bx) - x1), gz = Math.max(Math.max(z0 - Math.max(az, bz), 0), Math.min(az, bz) - z1);
+        if (gx * gx + gz * gz > r2) return false;
         for (int k = 0; k <= 32; k++) {
             double t = k / 32.0, px = ax + (bx - ax) * t, pz = az + (bz - az) * t;
             double dx = Math.max(Math.max(x0 - px, 0), px - x1), dz = Math.max(Math.max(z0 - pz, 0), pz - z1);
-            best = Math.min(best, Math.hypot(dx, dz));
+            if (dx * dx + dz * dz <= r2) return true;
         }
-        return best - Math.hypot(e.b().pos().getX() - ax, e.b().pos().getZ() - az) / 64;
+        return false;
     }
 
     /**
@@ -640,7 +650,7 @@ public final class RoadNetwork {
             for (Edge e : edgesInRegion(bx >> REGION_SHIFT, bz >> REGION_SHIFT)) {
                 double d = e.length();
                 double f = Planner.ellipse(d), minor = d / 2 * Math.sqrt(f * f - 1) + margin;
-                if (boxSegmentDistance(bx, bz, bx + 15, bz + 15, e) <= minor) pending.add(plan(e));
+                if (boxSegmentWithin(bx, bz, bx + 15, bz + 15, e, minor)) pending.add(plan(e));
             }
             return pending;
         } finally {
@@ -673,7 +683,16 @@ public final class RoadNetwork {
                             if (p != null) for (Field fl : p.fields) fields |= fl.nearChunk(cx, cz);
                         }
                         return fields ? allDone(pendingNear(cx, cz, 180, rank)) : CompletableFuture.<Void>completedFuture(null);
-                    }).whenComplete((v, err) -> one.complete(null));
+                    }).whenComplete((v, err) -> gate(rank, () -> {
+                        // built here, so the generation step only reads it
+                        try {
+                            mask(cx, cz);
+                        } catch (Throwable t) {
+                            if (!closing()) CountryRoads.LOG.warn("Road data for chunk {},{} failed: {}", cx, cz, t.toString());
+                        } finally {
+                            one.complete(null);
+                        }
+                    }));
                 } catch (Throwable t) {
                     if (!closing()) CountryRoads.LOG.warn("Road readiness for chunk {},{} failed: {}", cx, cz, t.toString());
                     one.complete(null);
@@ -742,12 +761,35 @@ public final class RoadNetwork {
         List<CompletableFuture<EdgePlan>> pending = pendingNear(cx, cz, margin);
         List<EdgePlan> out = new ArrayList<>();
         long t0 = System.nanoTime();
+        boolean blocked = false;
         for (var f : pending) {
+            if (!blocked && !f.isDone()) blocked = !Thread.currentThread().getName().startsWith("CountryRoads-");
             EdgePlan p = f.join();
             if (p != null) out.add(p);
         }
-        waitNanos.addAndGet(System.nanoTime() - t0);
+        long took = System.nanoTime() - t0;
+        waitNanos.addAndGet(took);
+        if (blocked) blocked(cx, cz, took);
         return out;
+    }
+
+    /** Waits on a road plan by threads that are not ours (generation or server threads): the game stood still there. */
+    public static final java.util.concurrent.atomic.LongAdder blockedWaits = new java.util.concurrent.atomic.LongAdder(),
+        blockedNanos = new java.util.concurrent.atomic.LongAdder();
+    private static final boolean ASSERT_NO_BLOCK = Boolean.getBoolean("countryroads.assertNoBlock");
+    private static final java.util.concurrent.atomic.AtomicInteger blockedLogged = new java.util.concurrent.atomic.AtomicInteger();
+
+    private static void blocked(int cx, int cz, long took) {
+        blockedWaits.increment();
+        blockedNanos.add(took);
+        if (!ASSERT_NO_BLOCK || blockedLogged.incrementAndGet() > 200) return;
+        StringBuilder at = new StringBuilder();
+        StackTraceElement[] st = new Throwable().getStackTrace();
+        for (int k = 2, n = 0; k < st.length && n < 5; k++, n++) {
+            String cl = st[k].getClassName();
+            at.append(' ').append(cl.substring(cl.lastIndexOf('.') + 1)).append('.').append(st[k].getMethodName()).append(':').append(st[k].getLineNumber());
+        }
+        CountryRoads.LOG.info("CR-BLOCKED {} ms on {} for chunk {},{} @{}", took / 1_000_000, Thread.currentThread().getName(), cx, cz, at);
     }
 
     /** Edges whose road can come within margin of the block box (the filter plansNear uses), without planning them. */
@@ -757,7 +799,7 @@ public final class RoadNetwork {
             for (int rz = z0 >> REGION_SHIFT; rz <= z1 >> REGION_SHIFT; rz++)
                 for (Edge e : edgesInRegion(rx, rz)) {
                     double f = Planner.ellipse(e.length()), minor = e.length() / 2 * Math.sqrt(f * f - 1) + margin;
-                    if (boxSegmentDistance(x0, z0, x1, z1, e) <= minor) out.add(e);
+                    if (boxSegmentWithin(x0, z0, x1, z1, e, minor)) out.add(e);
                 }
         return new ArrayList<>(out);
     }
@@ -770,6 +812,11 @@ public final class RoadNetwork {
         return null;
     }
 
+    /** The roads of this chunk's region are listed, so looking them up does not predict villages on this thread. */
+    boolean regionKnown(int cx, int cz) {
+        return regionEdges.containsKey(ChunkPos.pack((cx << 4) >> REGION_SHIFT, (cz << 4) >> REGION_SHIFT));
+    }
+
     /** Every plan whose road can come within margin of this chunk is done (asks for the missing ones; never blocks). */
     public boolean plansReady(int cx, int cz, int margin) {
         for (var f : pendingNear(cx, cz, margin)) if (!f.isDone()) return false;
@@ -780,8 +827,15 @@ public final class RoadNetwork {
     public ChunkMask maskNow(int cx, int cz) {
         ChunkMask m = masks.get(ChunkPos.pack(cx, cz));
         if (m != null) return m;
-        // mask reads plans out to 60 blocks, and out to 180 when a wheat field may reach the chunk
-        return plansReady(cx, cz, 180) ? mask(cx, cz) : null;
+        if (!regionKnown(cx, cz)) return null;
+        // mask reads plans out to 60 blocks, and out to 180 when a wheat field may reach the chunk (as masksReady)
+        boolean fields = false;
+        for (var f : pendingNear(cx, cz, 60)) {
+            if (!f.isDone()) return null;
+            EdgePlan p = f.getNow(null);
+            if (p != null) for (Field fl : p.fields) fields |= fl.nearChunk(cx, cz);
+        }
+        return fields && !plansReady(cx, cz, 180) ? null : mask(cx, cz);
     }
 
     /** Road data of a chunk; blocks until the plans touching it are ready. */
@@ -800,8 +854,21 @@ public final class RoadNetwork {
             m = ChunkMask.build(cx, cz, ready, villages, near, fields, structureBoxes(cx, cz));
             if (!m.any()) m = ChunkMask.EMPTY;
         }
-        if (masks.size() > 50_000) masks.clear();
-        masks.put(key, m);
+        if (masks.size() > 50_000) {
+            masks.clear();
+            roadMasks.clear();
+            roadMaskCount.set(0);
+        }
+        if (masks.put(key, m) == null && m != ChunkMask.EMPTY) {
+            roadMasks.add(key);
+            if (roadMaskCount.incrementAndGet() > MAX_ROAD_MASKS) {
+                Long oldest = roadMasks.poll();
+                if (oldest != null) {
+                    masks.remove(oldest);
+                    roadMaskCount.decrementAndGet();
+                }
+            }
+        }
         return m;
     }
 

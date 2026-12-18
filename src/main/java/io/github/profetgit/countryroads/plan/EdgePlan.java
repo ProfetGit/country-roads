@@ -30,6 +30,8 @@ public final class EdgePlan {
     public byte[] bridge, bridgeWood, bridgeRise;
     /** Samples laid on an earlier road's exact line (a shared trunk): that road paints them, this one does not. */
     public boolean[] shared;
+    /** Dev: samples whose height was fixed (a shared road, a street end). */
+    public boolean[] pinned;
     /** Dev: whether the terrain sample under each sample had water above its ground. */
     public boolean[] wet;
     /** Dev: road height minus the terrain sample's ground (the fill a GROUND sample needs), where the sample is wet; else 0. */

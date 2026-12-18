@@ -38,8 +38,11 @@ public final class Retrofit {
                        boolean deferred, java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> boxes) {}
 
     private static final ConcurrentLinkedQueue<Job> READY = new ConcurrentLinkedQueue<>();
-    /** Its own threads: a job waits on road plans, so it must never occupy a planner thread (deadlock). */
-    private static final java.util.concurrent.ExecutorService WAITERS = java.util.concurrent.Executors.newFixedThreadPool(2, io.github.profetgit.countryroads.plan.Workers.factory("CountryRoads-retrofit"));
+    /** Builds jobs once their road data is ready, never on a planner thread. */
+    private static final java.util.concurrent.ExecutorService WAITERS = io.github.profetgit.countryroads.plan.Workers.pool(1, io.github.profetgit.countryroads.plan.Workers.factory("CountryRoads-retrofit"));
+    /** Unloaded deferred chunks loaded again to get their roads (chunk key -> server tick of the ticket). */
+    private static final java.util.Map<Long, Integer> CATCH_UP = new ConcurrentHashMap<>();
+    private static final int CATCH_UP_AT_ONCE = 8, TICKET_TICKS = 400;
     private static final Set<Long> PENDING = ConcurrentHashMap.newKeySet();
     public static final java.util.Map<String, Integer> craftedSeen = new java.util.concurrent.ConcurrentHashMap<>();
     public static long queued, painted, skippedLivedIn, skippedCrafted, plain, streetsPainted, leavesCleared;
@@ -65,6 +68,7 @@ public final class Retrofit {
         RoadColumns.forget();
         PENDING.clear();
         READY.clear();
+        CATCH_UP.clear();
     }
 
     public static void onLoad(ServerLevel level, LevelChunk chunk, boolean generated) {
@@ -78,6 +82,7 @@ public final class Retrofit {
         RoadColumns.loaded(chunk);
         // a chunk the wait cap let generate before its roads were planned is painted like an old one, setting or not
         boolean deferred = io.github.profetgit.countryroads.plan.RoadGate.deferred(pos);
+        if (deferred) io.github.profetgit.countryroads.plan.RoadGate.finished(pos);
         if (generated && !deferred || RoadColumns.handled(chunk) || !deferred && !io.github.profetgit.countryroads.Config.get().roadsInOldChunks) {
             if (deferred) io.github.profetgit.countryroads.plan.RoadGate.undefer(pos);
             return;
@@ -89,7 +94,8 @@ public final class Retrofit {
         if (TRACE) CountryRoads.LOG.info("CR-RT queue {} generated={} deferred={} on {} chunk={}@{}", pos, generated, deferred, Thread.currentThread().getName(),
             chunk.getClass().getName(), System.identityHashCode(chunk));
         int at = epoch;
-        CompletableFuture.supplyAsync(() -> new Job(level, pos, n.mask(pos.x(), pos.z()), n.streets(pos.x(), pos.z()), deferred,
+        n.masksReady(new long[] {pos.pack()}, RoadNetwork.rankFor(pos.x(), pos.z()))
+            .thenApplyAsync(v -> new Job(level, pos, n.mask(pos.x(), pos.z()), n.streets(pos.x(), pos.z()), deferred,
                 deferred ? n.worldgenBoxes(pos.x(), pos.z()) : java.util.List.of()), WAITERS)
             .whenComplete((m, err) -> {
                 if (at != epoch) return;
@@ -103,28 +109,44 @@ public final class Retrofit {
     /** Dev checks wait for this: jobs queued, or a loaded deferred chunk the sweep has not queued yet (server thread). */
     public static boolean busy() {
         if (paused) return false;
-        if (!PENDING.isEmpty()) return true;
+        if (!PENDING.isEmpty() || !CATCH_UP.isEmpty()) return true;
         var server = io.github.profetgit.countryroads.CountryRoads.server();
         if (server == null) return false;
         for (long k : io.github.profetgit.countryroads.plan.RoadGate.deferredChunks())
-            if (server.overworld().getChunkSource().getChunkNow(ChunkPos.getX(k), ChunkPos.getZ(k)) != null) return true;
+            if (io.github.profetgit.countryroads.plan.RoadGate.finished(k)
+                || server.overworld().getChunkSource().getChunkNow(ChunkPos.getX(k), ChunkPos.getZ(k)) != null) return true;
         return false;
     }
 
     /**
      * Every 2 s: a deferred chunk (the wait cap let it generate before its roads were planned) that is loaded but not
      * queued is queued, whatever happened to its load event (it can come before the chunk is marked, or the chunk can
-     * unload before its plans are ready and be back since).
+     * unload before its plans are ready and be back since). One that unloaded after it was fully generated (pregeneration)
+     * is loaded again a few at a time, so its road does not wait for a player to come by.
      */
     public static void sweep(net.minecraft.server.MinecraftServer server) {
-        if (paused || server.getTickCount() % 40 != 0) return;
-        long[] keys = io.github.profetgit.countryroads.plan.RoadGate.deferredChunks();
-        if (keys.length == 0) return;
+        int now = server.getTickCount();
+        // the chunks still waiting for their roads survive a crash (written only when the list changed)
+        if (now % 200 == 0) io.github.profetgit.countryroads.plan.RoadGate.save();
+        if (paused || now % 10 != 0) return;
         ServerLevel level = server.overworld();
-        for (long k : keys) {
+        for (var it = CATCH_UP.entrySet().iterator(); it.hasNext(); ) {
+            var e = it.next();
+            long k = e.getKey();
+            boolean done = !io.github.profetgit.countryroads.plan.RoadGate.deferred(new ChunkPos(ChunkPos.getX(k), ChunkPos.getZ(k)));
+            if (!done && now - e.getValue() < TICKET_TICKS) continue;
+            io.github.profetgit.countryroads.world.TicketCompat.removeSurvey(level, new ChunkPos(ChunkPos.getX(k), ChunkPos.getZ(k)));
+            it.remove();
+        }
+        if (now % 40 != 0 && CATCH_UP.isEmpty()) return;
+        for (long k : io.github.profetgit.countryroads.plan.RoadGate.deferredChunks()) {
             if (PENDING.contains(k)) continue;
             LevelChunk c = level.getChunkSource().getChunkNow(ChunkPos.getX(k), ChunkPos.getZ(k));
             if (c != null) onLoad(level, c, false);
+            else if (CATCH_UP.size() < CATCH_UP_AT_ONCE && io.github.profetgit.countryroads.plan.RoadGate.finished(k) && !CATCH_UP.containsKey(k)) {
+                io.github.profetgit.countryroads.world.TicketCompat.addSurvey(level, new ChunkPos(ChunkPos.getX(k), ChunkPos.getZ(k)));
+                CATCH_UP.put(k, now);
+            }
         }
     }
 
@@ -176,7 +198,11 @@ public final class Retrofit {
         if (!j.mask.any()) plain++;
         else {
             if (lived) skippedLivedIn++;
-            else if (crafted(j.level, j.mask, j.boxes)) skippedCrafted++;
+            // a deferred chunk nobody has been near cannot hold a build: whatever is there is worldgen's, as for the
+            // generation-time paint; else structures really there count as worldgen too, predicted or not (also in chunks
+            // nobody has been near that are no longer on the deferred list, as after a crash)
+            else if (!(j.deferred && chunk.getInhabitedTime() == 0) && crafted(j.level, j.mask, j.boxes)
+                && !((j.deferred || chunk.getInhabitedTime() == 0) && !crafted(j.level, j.mask, structurePieces(j.level, j.pos, j.boxes)))) skippedCrafted++;
             else {
                 if (j.deferred && (livedIn(j.level, j.pos) || crafted(j.level, j.mask))) deferredRescued++;
                 Canvas canvas = Canvas.live(j.level, chunk);
@@ -194,6 +220,19 @@ public final class Retrofit {
         if (!lived && !j.streets.isEmpty()) streetsPainted += io.github.profetgit.countryroads.paint.StreetPainter.paint(Canvas.live(j.level, chunk), j.streets, j.pos.x(), j.pos.z(), cols);
         RoadColumns.store(chunk, cols);
         chunk.markUnsaved();
+    }
+
+    private static java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> structurePieces(ServerLevel level, ChunkPos pos,
+            java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> predicted) {
+        var out = new java.util.ArrayList<>(predicted);
+        //? if >=26.3 {
+        var starts = level.structureManager().startsForStructure(pos.x(), pos.z(), s -> true);
+        //?} else {
+        /*var starts = level.structureManager().startsForStructure(pos, s -> true);
+        *///?}
+        for (var start : starts)
+            for (var piece : start.getPieces()) out.add(piece.getBoundingBox());
+        return out;
     }
 
     /** A little under the lowest ground the painter can have shaped in this chunk. */
