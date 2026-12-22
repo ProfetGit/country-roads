@@ -556,5 +556,15 @@
   "from": "BoolArgumentType",
   "to": "BooleanArgument",
   "when": ">=26.4"
+ },
+ {
+  "from": "RegisterGuiLayersEvent",
+  "to": "RegisterHudLayersEvent",
+  "when": ">=26.4"
+ },
+ {
+  "from": "VanillaGuiLayers",
+  "to": "VanillaHudLayers",
+  "when": ">=26.4"
  }
 ]

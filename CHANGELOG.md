@@ -3,6 +3,7 @@
 ## 1.0.0-beta.25 — 2026-12-22
 
 - Runs on Minecraft 26.4.1 (Fabric, NeoForge and Forge): the 26.4 files are for both.
+- Fixed: the game crashed at start on newer NeoForge builds for 26.4. Needs NeoForge 26.4.0.8 or newer.
 - Roads differ from one another in new worlds: besides the plain lane there are cart tracks, gravel roads, narrow footpaths between near villages, old paved roads and mud-brick roads. New setting "Road variety" (on by default). Existing worlds keep their plain lanes.
 - New setting "Road reach" for new worlds: how far apart two villages may lie and still get a road, from 400 to 2000 blocks (2000 by default, as before).
 - Village Railways: where a road crosses a track, a "Railway crossing" signpost stands on each side.

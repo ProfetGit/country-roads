@@ -51,6 +51,10 @@ tasks.processResources {
     )
     inputs.properties(props)
     filesMatching("META-INF/neoforge.mods.toml") { expand(props) }
+    // NeoForge renamed its HUD layer event in 26.4.0.8: older builds get a clear message instead of a crash
+    if (mc == "26.4") doLast {
+        destinationDir.resolve("META-INF/neoforge.mods.toml").appendText("\n[[dependencies.countryroads]]\nmodId = \"neoforge\"\ntype = \"required\"\nversionRange = \"[26.4.0.8-beta,)\"\nordering = \"NONE\"\nside = \"BOTH\"\n")
+    }
     // 26.2: recipe_unlocked takes `recipe`, not `recipes` (src/legacy)
     if (mc == "26.2" || mc == "26.1.2") {
         duplicatesStrategy = DuplicatesStrategy.INCLUDE
