@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.0-beta.24 — 2026-12-22
+
+- Much lighter on the processor, above all on Minecraft 1.21.1 and 1.20.1. On a 1.21.1 test server, making new land took about 2.5 times the game's own processor work with beta.22 and takes about 1.1 times now. A 1.20.1 test server needs less than half the processor work it did. The gain is smaller on 26.4 and together with C2ME.
+- A new world on 1.21.1 starts in about 15 seconds instead of 27 on the same test server.
+- New setting "Bridges" for new worlds (on by default, #9). Off: roads stop at the shore of a river or lake and go on from the other side, so boats and ships can sail through. Ponds, swamps and small brooks keep their low crossings, and house paths can still have bridges.
+- Roads no longer lead to villages that are not there (#3, new worlds). When another mod or data pack cancels a village, no road is planned to it. The log names the kind of village that went missing.
+- "Add my base to the street network" now works with terrain slab mods such as Countered's Terrain Slabs (#6). Their slabs on natural ground count as ground, not as something a player built. Slabs can be sorted by hand with the block tags `countryroads:terrain_slabs` and `countryroads:built_slabs`.
+- Roadside props can be changed or switched off with a data pack (#5): a modded statue for the shrine, for example. The project page says how.
+- When terrain mods make a world slow, new land waits about 2 seconds for its roads instead of up to 20. The roads are painted in afterwards, and much sooner than before.
+- On a busy computer the mod could take an ordinary world for a slow one, and then painted its roads in late. Fixed.
+- A new world with "Generate structures" turned off gets no roads, since it has no villages to join.
+- On a normal world the roads are exactly the same as in beta.22 (checked on the test seed).
+
 ## 1.0.0-beta.22 — 2026-12-18
 
 - Minecraft 26.4 support (Fabric, NeoForge and Forge; Quilt has no 26.4 loader yet).

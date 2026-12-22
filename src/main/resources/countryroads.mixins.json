@@ -4,6 +4,7 @@
   "package": "io.github.profetgit.countryroads.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "ChunkGeneratorInvoker",
     "ChunkStatusTasksMixin",
     "ChunkStatusTasksStartsMixin",
     "ConfiguredFeatureMixin",
@@ -16,6 +17,8 @@
     "NoiseBasedChunkGeneratorHeightMixin",
     "NoiseChunkInvoker",
     "SignBlockEntityAccessor",
+    "StructureCancelMixin",
+    "StructureDryMixin",
     "StructureManagerAccessor",
     "SinglePoolElementAccessor",
     "StructurePaletteMixin",

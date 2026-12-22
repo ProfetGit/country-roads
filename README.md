@@ -28,7 +28,7 @@ For 20 minutes you can take the path up again (left-click the door with the stak
 
 ![Settings](https://raw.githubusercontent.com/ProfetGit/country-roads/main/docs/desc/title-settings.webp)
 
-Open them in Mod Menu on Fabric and Quilt, or from the Mods list on NeoForge and Forge: walking and riding speed on roads, no monsters on roads, roads on maps, house paths and roads in old chunks, and for new worlds village streets, signposts and lamps, wayside camps, roadside finds and wheat fields. Gameplay settings apply at once. The world generation settings are copied into each world the first time it loads and stay fixed there.
+Open them in Mod Menu on Fabric and Quilt, or from the Mods list on NeoForge and Forge: walking and riding speed on roads, no monsters on roads, roads on maps, house paths and roads in old chunks, and for new worlds village streets, bridges (off: roads stop at the shore of a river or lake so ships can pass), signposts and lamps, wayside camps, roadside finds and wheat fields. Gameplay settings apply at once. The world generation settings are copied into each world the first time it loads and stay fixed there.
 
 ![Compatibility](https://raw.githubusercontent.com/ProfetGit/country-roads/main/docs/desc/title-compatibility.webp)
 
@@ -47,6 +47,13 @@ Put the jar for your loader in your `mods` folder, for your Minecraft version (2
   - `countryroads:villages`: these structures count as villages and get roads (for modded villages whose name does not say village or town). Example: `{"replace": false, "values": ["mymod:hamlet"]}`.
   - `countryroads:not_villages`: these never count as villages (wins over everything).
   - `countryroads:destinations`: each of these surface structures (a dungeon entrance, a tower, an outpost) gets one branch road from its nearest village up to 1200 blocks away, ending just outside it. It is a dead end, not a way through, and a sign at the junction points to it. Empty by default, so roads stay as they are until a pack fills it. Structures built underground are left out.
+- Roadside props can be changed by a data pack too. The seven props are the files `data/countryroads/props/<name>.json` with the names `lost_cart`, `milestone`, `milestone_stash`, `wayside_shrine`, `bench`, `hay_cart` and `hay_bales`. A pack (or a mod's data) that holds a file with the same name replaces the built-in one; the pack on top wins. Take the built-in file out of the mod's jar as a starting point. Fields:
+  - `palette`: block states as text, such as `"minecraft:gold_block"` or `"minecraft:lantern[hanging=false]"`; `@main` in a name stands for the biome's wood (`"minecraft:@main_fence"`). A block from another mod works, with its default block entity.
+  - `blocks`: a list of `[x, y, z, paletteIndex]`. x runs along the road, z toward the road (away from it when `front` is `"away"`), y 0 is the floor a player stands on and below 0 replaces ground. The whole prop must fit in 16 x 16 blocks, from height -16 to 31, at most 4096 blocks.
+  - `front`: `"road"` (default) or `"away"`. `loot` (containers: `x`, `y`, `z`, `table`) and `entities` (the bench cushions) are optional.
+  - `"blocks": []` switches that prop off.
+  - A file that cannot be used (broken JSON, a missing field, an unknown block, a palette number that does not exist, too big) is named in one warning in the log and the built-in prop is used, so a mistake never switches the other props off.
+  - It applies to newly generated land, and is read when the world or server starts and again on `/reload`. Example, a shrine whose stone bricks are gold (palette entry 16 of the built-in shrine): copy `wayside_shrine.json` into your pack as `data/countryroads/props/wayside_shrine.json` and change that entry to `"minecraft:gold_block"`.
 
 ![More from Profet](https://raw.githubusercontent.com/ProfetGit/country-roads/main/docs/desc/title-more-from-profet.webp)
 

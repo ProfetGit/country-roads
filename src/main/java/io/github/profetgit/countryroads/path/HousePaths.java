@@ -181,9 +181,15 @@ public final class HousePaths {
         return pos;
     }
 
+    /** The ground block of a column: the heightmap's top, or the block under a terrain slab lying on natural ground (the slab is a cover, like a plant). */
+    static int groundTop(ServerLevel level, int x, int z) {
+        int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+        return Retrofit.slabCover(level.getBlockState(new BlockPos(x, top, z)), level.getBlockState(new BlockPos(x, top - 1, z))) ? top - 1 : top;
+    }
+
     /** Open ground: the top block of the column is not built, a log, a stake or fluid, and not air (the void); no build in the column. */
     private static boolean open(ServerLevel level, int x, int z, int floorY) {
-        int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+        int top = groundTop(level, x, z);
         if (Math.abs(top - floorY) > 4) return false;
         BlockState s = level.getBlockState(new BlockPos(x, top, z));
         return !s.isAir() && !Retrofit.isCrafted(s) && !s.is(BlockTags.LOGS) && !s.is(BlockTags.LEAVES) && s.getFluidState().isEmpty() && !s.is(Stake.BLOCK)
@@ -207,7 +213,7 @@ public final class HousePaths {
                 if (score >= bestScore) continue;
                 if (!escapes(level, x, z, anchor, floorY)) continue;
                 bestScore = score;
-                best = new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
+                best = new BlockPos(x, groundTop(level, x, z) + 1, z);
             }
         return best;
     }
@@ -216,7 +222,7 @@ public final class HousePaths {
     private static boolean escapes(ServerLevel level, int x0, int z0, BlockPos anchor, int floorY) {
         java.util.ArrayDeque<int[]> queue = new java.util.ArrayDeque<>();
         java.util.HashSet<Long> seen = new java.util.HashSet<>();
-        queue.add(new int[]{x0, z0, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x0, z0)});
+        queue.add(new int[]{x0, z0, groundTop(level, x0, z0) + 1});
         seen.add(key(x0, z0));
         int budget = 600;
         while (!queue.isEmpty() && budget-- > 0) {
@@ -225,7 +231,7 @@ public final class HousePaths {
             for (int d = 0; d < 4; d++) {
                 int nx = c[0] + DX[d], nz = c[1] + DZ[d];
                 if (!seen.add(key(nx, nz)) || !open(level, nx, nz, floorY)) continue;
-                int h = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, nx, nz);
+                int h = groundTop(level, nx, nz) + 1;
                 if (Math.abs(h - c[2]) > 1) continue;
                 queue.add(new int[]{nx, nz, h});
             }
@@ -400,11 +406,15 @@ public final class HousePaths {
 
     /** The old survey's ground rule, read live (PathSearch.passable before the snapshot). */
     private static int liveGround(ServerLevel level, int x, int z) {
-        int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+        int top = groundTop(level, x, z);
         BlockState s = level.getBlockState(new BlockPos(x, top, z));
         if (s.is(Stake.BLOCK)) {
             top--;
             s = level.getBlockState(new BlockPos(x, top, z));
+            if (Retrofit.slabCover(s, level.getBlockState(new BlockPos(x, top - 1, z)))) {
+                top--;
+                s = level.getBlockState(new BlockPos(x, top, z));
+            }
         }
         if (s.is(Blocks.WATER)) {
             int below = top;
@@ -825,6 +835,7 @@ public final class HousePaths {
             surface = c.stair >= 0 ? Palette.deckStair(biome).setValue(StairBlock.FACING, DIRS[c.stair]) : Palette.deck(biome);
         } else {
             BlockState natural = level.getBlockState(at);
+            if (Retrofit.terrainSlab(natural)) natural = level.getBlockState(at.below());
             BlockState under = level.getBlockState(at.below());
             if (under.is(Blocks.GRASS_BLOCK) || under.is(Blocks.PODZOL) || under.is(Blocks.MYCELIUM)) change(level, be, at.below(), Blocks.DIRT.defaultBlockState());
             // filled down to solid ground: air under a fill, and shallow water beside a path on the shore
@@ -840,7 +851,7 @@ public final class HousePaths {
                 : c.fringe ? Palette.houseFringe(natural, h) : c.edge ? Palette.houseEdge(biome, h, natural) : Palette.housePath(biome, 1f, h, natural);
         }
         // a column cut deeper than the headroom is cleared to its old ground, so no lip of earth hangs over the path
-        int clear = Math.max(HEADROOM, Math.min(CUT_MAX, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, c.x, c.z) - 1 - y));
+        int clear = Math.max(HEADROOM, Math.min(CUT_MAX, groundTop(level, c.x, c.z) - y));
         change(level, be, at, surface);
         for (int dy = 1; dy <= clear; dy++) {
             BlockPos q = at.above(dy);
@@ -873,7 +884,7 @@ public final class HousePaths {
      * slope beside the path steps one block per column. Plants on the old ground go; trees and built blocks stay.
      */
     private static void bank(ServerLevel level, PathData be, Cell c) {
-        int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, c.x, c.z) - 1;
+        int top = groundTop(level, c.x, c.z);
         if (top == c.y) return;
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos(c.x, top, c.z);
         BlockState natural = level.getBlockState(p);

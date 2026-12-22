@@ -1,0 +1,1 @@
+{"parent": "minecraft:block/cube_bottom_top", "textures": {"bottom": "minecraft:block/snow", "top": "minecraft:block/snow", "side": "minecraft:block/snow"}}

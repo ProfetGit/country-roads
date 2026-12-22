@@ -37,7 +37,7 @@ final class PropPlanner {
     }
 
     static void plan(EdgePlan p, TerrainSampler terrain) {
-        if (!Props.OK || p.length() < 120 || io.github.profetgit.countryroads.Config.world().roadsideProps <= 0) return;
+        if (p.length() < 120 || io.github.profetgit.countryroads.Config.world().roadsideProps <= 0) return;
         new PropPlanner(p, terrain).run();
     }
 
@@ -123,6 +123,7 @@ final class PropPlanner {
         int max = (int) e + (unit(24) < e - (int) e ? 1 : 0);
         if (max <= 0) return;
         Props.Prop pr = Props.get(Props.BENCH);
+        if (pr == null) return;
         List<Cand> cands = new ArrayList<>();
         for (double a = 40; a <= len - 40; a += 20)
             for (int side = 1; side >= -1; side -= 2) {
@@ -169,6 +170,7 @@ final class PropPlanner {
 
     private boolean tryAt(int propId, int i0, int side, int maxShift) {
         Props.Prop pr = Props.get(propId);
+        if (pr == null) return false;
         for (int shift = 0; shift <= maxShift; shift++) {
             int i = i0 + (shift % 2 == 0 ? shift / 2 : -(shift / 2 + 1));
             if (!groundRun(i)) continue;

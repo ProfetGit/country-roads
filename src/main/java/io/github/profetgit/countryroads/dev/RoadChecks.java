@@ -736,7 +736,7 @@ final class RoadChecks {
                 edges.addAll(n.edgesInRegion(rx, rz));
         List<Edge> list = new ArrayList<>(edges);
         int[] next = {0}, ok = {0};
-        long[] len = {0};
+        long[] len = {0, 0, 0, 0, 0, 0, 0};
         DevCommands.queue(() -> {
             if (next[0] < list.size()) {
                 Edge e = list.get(next[0]++);
@@ -744,6 +744,19 @@ final class RoadChecks {
                 if (p != null) {
                     ok[0]++;
                     len[0] += p.length();
+                    for (int k = 0; k < p.length(); k++) {
+                        if (p.kind[k] == EdgePlan.BRIDGE) len[1]++;
+                        if (p.kind[k] == EdgePlan.BOARDWALK) len[2]++;
+                        if (p.kind[k] == EdgePlan.BRIDGE && p.wet != null && p.wet[k]) len[3]++;
+                    }
+                    int[] or = p.openRuns();
+                    len[5] += or[0];
+                    len[6] += or[1];
+                    if (p.wet != null && (p.wet[0] || p.wet[p.length() - 1])) {
+                        len[4]++;
+                        CountryRoads.LOG.info("CR-WETEND " + e.a().pos().toShortString() + " -> " + e.b().pos().toShortString() + " start=" + (p.wet[0] ? "wet" : "dry") + " end=" + (p.wet[p.length() - 1] ? "wet" : "dry")
+                            + " s0=" + (int) p.x[0] + "," + (int) p.z[0] + " kind0=" + p.kind[0] + " kindN=" + p.kind[p.length() - 1]);
+                    }
                 }
                 String line = "CR-ROAD " + e.a().pos().toShortString() + " -> " + e.b().pos().toShortString() + " straight=" + (int) e.length()
                     + (p == null ? " NONE" : " length=" + p.length() + " ms=" + p.routeNanos / 1_000_000 + " s0=" + (int) p.x[0] + "," + (int) p.z[0]
@@ -850,7 +863,8 @@ final class RoadChecks {
                     }
                 return false;
             }
-            report(src, "CR-ROADS edges=" + list.size() + " routed=" + ok[0] + " totalLength=" + len[0]);
+            report(src, "CR-ROADS edges=" + list.size() + " routed=" + ok[0] + " totalLength=" + len[0]
+                + " bridgeSamples=" + len[1] + " boardwalkSamples=" + len[2] + " bridgeOverWater=" + len[3] + " wetEnds=" + len[4] + " openCrossings=" + len[5] + " openJoinedInWater=" + len[6]);
             return true;
         });
         return 1;

@@ -56,6 +56,7 @@ def main() -> int:
     ap.add_argument("--no-mod", action="store_true", help="vanilla + Fabric API only (old-world tests); waits --wait s after commands")
     ap.add_argument("--wait", type=float, default=60)
     ap.add_argument("--jvm", action="append", default=[], help="extra JVM arg, repeatable: --jvm=-Dcountryroads.retrofit.paused=true")
+    ap.add_argument("--prop", action="append", default=[], help="extra server.properties line, repeatable (later lines win): --prop generate-structures=false")
     ap.add_argument("--config", help="copy this file to config/countryroads.json before boot")
     ap.add_argument("cmds", nargs="*")
     a = ap.parse_args()
@@ -77,7 +78,7 @@ def main() -> int:
         f"online-mode=false\nserver-ip=127.0.0.1\nserver-port={a.port}\nlevel-seed={a.seed}\n"
         "generate-structures=true\nview-distance=4\nsimulation-distance=4\nspawn-protection=0\ndifficulty=peaceful\n"
         "max-tick-time=-1\npause-when-empty-seconds=-1\nsync-chunk-writes=false\nenable-query=false\nenable-rcon=false\n"
-        + (f"level-type={a.level_type}\n" if a.level_type else ""))
+        + (f"level-type={a.level_type}\n" if a.level_type else "") + "".join(f"{p}\n" for p in a.prop))
     fapi = [ms.fabric_api(a.mc)] if a.loader in ("fabric", "quilt") else []
     for j in [*([] if a.no_mod else [Path(a.jar) if a.jar else mod_jar(a.loader, a.mc)]), *fapi, *map(Path, a.mods)]:
         shutil.copy(j, work / "mods")

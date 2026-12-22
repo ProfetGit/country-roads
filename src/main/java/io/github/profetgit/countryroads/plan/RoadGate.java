@@ -49,7 +49,8 @@ public final class RoadGate {
     /**
      * The longest any new chunk is held for its road plans, whoever is waiting (world creation and pregeneration wait
      * without blocking the server thread, so the cap above never sees them: a slow terrain mod left them stuck). After
-     * one gate ran out, later ones in this world wait only {@link #SLOW_PATIENCE_MS}. 0 = no limit.
+     * one gate ran out, or the terrain is measured to be slow, later ones in this world wait only
+     * {@link #SLOW_PATIENCE_MS}. 0 = no limit.
      */
     private static final long PATIENCE_MS = Long.getLong("countryroads.planPatienceMs", 20_000);
     private static final long SLOW_PATIENCE_MS = 2000;
@@ -197,19 +198,30 @@ public final class RoadGate {
         return true;
     }
 
-    /** Opens the gate anyway once it has been held too long; its chunk is then handled as after the wait cap. */
+    /**
+     * Opens the gate anyway once it has been held too long; its chunk is then handled as after the wait cap. Looked at
+     * every half second, so a gate held before the terrain was measured slow gives up early once it is.
+     */
     private static void limit(ConcurrentHashMap<Long, Set<CompletableFuture<Void>>> gates, long key, CompletableFuture<Void> g, Set<Long> mark) {
         if (PATIENCE_MS <= 0) return;
-        var timer = CAP.schedule(() -> {
+        patience(gates, key, g, mark, System.nanoTime());
+    }
+
+    private static void patience(ConcurrentHashMap<Long, Set<CompletableFuture<Void>>> gates, long key, CompletableFuture<Void> g, Set<Long> mark, long since) {
+        CAP.schedule(() -> {
             if (g.isDone() || stopping) return;
+            long allowed = slow || io.github.profetgit.countryroads.world.TerrainSampler.slowTerrain() ? Math.min(SLOW_PATIENCE_MS, PATIENCE_MS) : PATIENCE_MS;
+            if (System.nanoTime() - since < TimeUnit.MILLISECONDS.toNanos(allowed)) {
+                patience(gates, key, g, mark, since);
+                return;
+            }
             if (!slow) {
                 slow = true;
                 io.github.profetgit.countryroads.CountryRoads.LOG.warn("Road planning is very slow in this world (a terrain mod?): new chunks no longer wait long for it."
                     + " Roads are painted into them when their plans are done, and some wayside camps are left out.");
             }
             open(gates, key, mark);
-        }, slow ? Math.min(SLOW_PATIENCE_MS, PATIENCE_MS) : PATIENCE_MS, TimeUnit.MILLISECONDS);
-        g.whenComplete((v, err) -> timer.cancel(false));
+        }, 500, TimeUnit.MILLISECONDS);
     }
 
     /**

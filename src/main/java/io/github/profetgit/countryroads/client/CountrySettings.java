@@ -46,6 +46,7 @@ public final class CountrySettings {
             bool("roadsInOldChunks", c -> c.roadsInOldChunks, (c, v) -> c.roadsInOldChunks = v, d.roadsInOldChunks));
         m.group(t("group.newWorlds"),
             bool("villageStreets", c -> c.newWorlds.villageStreets, (c, v) -> c.newWorlds.villageStreets = v, d.newWorlds.villageStreets),
+            bool("bridges", c -> c.newWorlds.bridges, (c, v) -> c.newWorlds.bridges = v, d.newWorlds.bridges),
             bool("signposts", c -> c.newWorlds.signposts, (c, v) -> c.newWorlds.signposts = v, d.newWorlds.signposts),
             bool("waysideCamps", c -> c.newWorlds.waysideCamps, (c, v) -> c.newWorlds.waysideCamps = v, d.newWorlds.waysideCamps),
             percent("roadsideProps", 0, 300, c -> c.newWorlds.roadsideProps, (c, v) -> c.newWorlds.roadsideProps = v, d.newWorlds.roadsideProps),

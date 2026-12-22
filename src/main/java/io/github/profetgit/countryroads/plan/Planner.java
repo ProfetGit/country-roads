@@ -38,6 +38,10 @@ public final class Planner {
     public io.github.profetgit.countryroads.world.StructureOracle structures;
     /** The world's road generation revision (Config.Gen.revision): changes that move plans apply from their revision on. */
     public int revision = io.github.profetgit.countryroads.Config.REVISION;
+    /** The world's "bridges" setting. Off: a crossing of a river or lake is open water (the road ends at one shore and goes on at the other). */
+    public boolean bridges = true;
+    /** Bridges off: how many times dearer entering water is for the router, so roads go round when the detour is reasonable. */
+    static final double WET_OFF = Double.parseDouble(System.getProperty("countryroads.wetOff", "3.5"));
     /** Blocks kept between a structure's pieces and the coarse cells the router avoids. */
     static final int AVOID_MARGIN = 4;
 
@@ -237,7 +241,7 @@ public final class Planner {
         var goal = terrain.sample(gi * Router.CELL + Router.CELL / 2, gj * Router.CELL + Router.CELL / 2);
         if (goal.ocean() && goal.wet() && (gi != Math.floorDiv(ja[0], Router.CELL) || gj != Math.floorDiv(ja[1], Router.CELL)))
             return noPlan(e, "goal in open ocean " + jb[0] + "," + jb[1]);
-        Router.Result r = router.route(ja[0], ja[1], jb[0], jb[1], ellipse(e.length()), trunkCells::contains, avoid::contains);
+        Router.Result r = router.route(ja[0], ja[1], jb[0], jb[1], ellipse(e.length()), trunkCells::contains, avoid::contains, bridges ? 1 : WET_OFF);
         if (r == null) return noPlan(e, "no route " + ja[0] + "," + ja[1] + " -> " + jb[0] + "," + jb[1]);
         double straight = Math.hypot(jb[0] - ja[0], jb[1] - ja[1]);
         if (r.cost() > straight * 10 * 14) return noPlan(e, "route cost " + r.cost() + " over " + Math.round(straight * 140));
@@ -252,7 +256,7 @@ public final class Planner {
                 int[] from = {again.exitX(), again.exitZ()};
                 var around = avoidCells(from, jb, ellipse(e.length()), own);
                 around.addAll(closed);
-                Router.Result r2 = router.route(from[0], from[1], jb[0], jb[1], ellipse(e.length()), trunkCells::contains, around::contains);
+                Router.Result r2 = router.route(from[0], from[1], jb[0], jb[1], ellipse(e.length()), trunkCells::contains, around::contains, bridges ? 1 : WET_OFF);
                 if (TRACE_BRIDGES) io.github.profetgit.countryroads.CountryRoads.LOG.info("CR-BACK " + e.a().pos().toShortString() + "->" + e.b().pos().toShortString()
                     + " back " + (int) back[0] + "," + (int) back[1] + " exit " + ja[0] + "," + ja[1] + " again " + from[0] + "," + from[1] + " cost " + r.cost() + " -> " + (r2 == null ? "none" : r2.cost()));
                 // not to a street so close to the water that the road cannot climb to the bridge deck
@@ -623,7 +627,9 @@ public final class Planner {
                     for (int k = i; k >= 0 && kind[k] == EdgePlan.BOARDWALK; k--) kind[k] = EdgePlan.BRIDGE;
                     for (int k = i + 1; k < n && kind[k] == EdgePlan.BOARDWALK; k++) kind[k] = EdgePlan.BRIDGE;
                 }
+        boolean[] open = bridges ? null : openCrossings(kind, y, ground, water, pin, connA, connB);
         EdgePlan plan = new EdgePlan(e, x, z, y, hw, kind, wood, System.nanoTime() - t0);
+        plan.open = open;
         plan.shared = shared;
         plan.pinned = new boolean[n];
         for (int i = 0; i < n; i++) plan.pinned[i] = !Float.isNaN(pin[i]);
@@ -669,7 +675,56 @@ public final class Planner {
         PropPlanner.dropNearCamps(plan);
         FieldPlanner.dropNearCamps(plan);
         plan.decor.removeIf(d -> d.type() != EdgePlan.PROP && !standable(d));
+        if (open != null) plan.decor.removeIf(d -> nearOpen(plan, d.x() + 0.5, d.z() + 0.5));
         return plan;
+    }
+
+    private static boolean nearOpen(EdgePlan p, double px, double pz) {
+        for (int i = 0; i < p.length(); i++) if (p.open[i] && Math.abs(p.x[i] - px) < 4 && Math.abs(p.z[i] - pz) < 4) return true;
+        return false;
+    }
+
+    /**
+     * Bridges off: every crossing (a BRIDGE run with water under it, not touching a village connector) becomes open
+     * water: its samples are GROUND-kind and marked open (the painter lays nothing there), their height runs between the
+     * two shores, and the road either side comes down from the deck's approach to the shore, a block over the water at
+     * most. Boardwalk-only runs (shallow still water) and brooks (short ground crossings) are not touched.
+     */
+    private static boolean[] openCrossings(byte[] kind, float[] y, float[] ground, float[] water, float[] pin, int connA, int connB) {
+        int n = kind.length;
+        boolean[] open = new boolean[n];
+        for (int i = 0; i < n; ) {
+            int j = i;
+            while (j + 1 < n && kind[j + 1] == kind[i]) j++;
+            if (kind[i] == EdgePlan.BRIDGE) {
+                boolean wet = false, held = false;
+                for (int k = i; k <= j; k++) {
+                    wet |= water[k] > ground[k];
+                    held |= k < connA || k >= n - connB;
+                }
+                if (wet && !held) {
+                    for (int k = i; k <= j; k++) {
+                        open[k] = true;
+                        kind[k] = EdgePlan.GROUND;
+                    }
+                    int a = i - 1, b = j + 1;
+                    for (int k = a; k >= 0 && Float.isNaN(pin[k]); k--) {
+                        float top = Math.max(ground[k], water[k]) + 1;
+                        if (y[k] <= top && k < a) break;
+                        y[k] = Math.min(y[k], top);
+                    }
+                    for (int k = b; k < n && Float.isNaN(pin[k]); k++) {
+                        float top = Math.max(ground[k], water[k]) + 1;
+                        if (y[k] <= top && k > b) break;
+                        y[k] = Math.min(y[k], top);
+                    }
+                    float ya = a >= 0 ? y[a] : b < n ? y[b] : y[i], yb = b < n ? y[b] : ya;
+                    for (int k = i; k <= j; k++) y[k] = ya + (yb - ya) * (k - a) / (float) (b - a);
+                }
+            }
+            i = j + 1;
+        }
+        return open;
     }
 
     private void sampleAt(int i, double[] x, double[] z, float[] ground, float[] water, boolean[] river) {

@@ -65,6 +65,12 @@ public final class Router {
 
     /** avoid: coarse cells a structure stands in; entering one costs AVOID on top. */
     public Result route(int ax, int az, int bx, int bz, double ellipseFactor, java.util.function.LongPredicate trunk, java.util.function.LongPredicate avoid) {
+        return route(ax, az, bx, bz, ellipseFactor, trunk, avoid, 1);
+    }
+
+    /** wetFactor: how many times dearer than usual entering water is (bridges off: roads prefer to go round, but still cross when they must). */
+    public Result route(int ax, int az, int bx, int bz, double ellipseFactor, java.util.function.LongPredicate trunk, java.util.function.LongPredicate avoid,
+                        double wetFactor) {
         int ai = Math.floorDiv(ax, CELL), aj = Math.floorDiv(az, CELL);
         int bi = Math.floorDiv(bx, CELL), bj = Math.floorDiv(bz, CELL);
         double d = Math.hypot(bi - ai, bj - aj);
@@ -106,7 +112,7 @@ public final class Router {
                         // the cells either side of the one we move into: a road along a steep flank has to cut into it
                         int ph = (nh + 2) & 7;
                         TerrainSampler.Sample left = sample(samples, ni + DX[ph], nj + DZ[ph]), right = sample(samples, ni - DX[ph], nj - DZ[ph]);
-                        step = stepCost(here, next, (nh & 1) == 1, Math.abs(t), left, right, (ph & 1) == 1);
+                        step = stepCost(here, next, (nh & 1) == 1, Math.abs(t), left, right, (ph & 1) == 1, wetFactor);
                         // wide water costs more per cell than a river's width: roads cross where the water is narrow (a
                         // crossing of a wide river bend made a 90-block viaduct)
                         if (step > 0 && next.wet() && WIDE_WATER > 0) {
@@ -131,8 +137,14 @@ public final class Router {
             return null;
         } finally {
             done.set(true);
+            ROUTES.increment();
+            ROUTE_CELLS.add(samples.size());
         }
     }
+
+    /** Dev counters: routes searched, cells they read, cells of their prefetch ellipses (CR-STATS). */
+    public static final java.util.concurrent.atomic.LongAdder ROUTES = new java.util.concurrent.atomic.LongAdder(),
+        ROUTE_CELLS = new java.util.concurrent.atomic.LongAdder(), ELLIPSE_CELLS = new java.util.concurrent.atomic.LongAdder();
 
     /** Every cell of the search ellipse, nearest the straight line first: the helpers sample them while the search runs. */
     private void prefetch(int ai, int aj, int bi, int bj, double limit, java.util.function.BooleanSupplier done) {
@@ -153,6 +165,7 @@ public final class Router {
             xs[k] = (int) cells.get(k)[1] * CELL + CELL / 2;
             zs[k] = (int) cells.get(k)[2] * CELL + CELL / 2;
         }
+        ELLIPSE_CELLS.add(xs.length);
         terrain.prefetchSparse(xs, zs, done);
     }
 
@@ -201,7 +214,7 @@ public final class Router {
 
     /** Integer cost of one move, -1 when impassable. Base 10 per block. */
     private long stepCost(TerrainSampler.Sample a, TerrainSampler.Sample b, boolean diagonal, int turn,
-                          TerrainSampler.Sample left, TerrainSampler.Sample right, boolean perpDiagonal) {
+                          TerrainSampler.Sample left, TerrainSampler.Sample right, boolean perpDiagonal, double wetFactor) {
         double len = diagonal ? CELL * Math.sqrt(2) : CELL;
         if (b.ocean() && b.wet()) return -1;
         if (b.wet() && b.depth() > DEEP) return -1;
@@ -209,7 +222,7 @@ public final class Router {
         int yb = b.wet() ? b.water() + 1 : b.ground();
         double grade = Math.abs(yb - ya) / len;
         double factor = 1 + 8 * grade + 60 * grade * grade;
-        if (b.wet()) factor += b.river() ? 6 : 10 + b.depth();
+        if (b.wet()) factor += (b.river() ? 6 : 10 + b.depth()) * wetFactor;
         else factor += flankFactor(yb, left, right, perpDiagonal);
         int top = terrain.maxY() - 12;
         if (yb > top) return -1;

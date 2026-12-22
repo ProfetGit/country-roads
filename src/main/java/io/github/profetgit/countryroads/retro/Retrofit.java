@@ -27,7 +27,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 public final class Retrofit {
     /** About one hour of a player nearby, in ticks. */
     public static final long LIVED_IN = 72_000;
-    private static final long BUDGET_NANOS = 3_000_000;
+    private static final long BUDGET_NANOS = 3_000_000, BUDGET_IDLE_NANOS = 8_000_000, SWEEP_NANOS = 1_500_000;
 
     /**
      * deferred: a chunk the wait cap let generate before its roads were planned. It is painted as generation would have
@@ -42,7 +42,9 @@ public final class Retrofit {
     private static final java.util.concurrent.ExecutorService WAITERS = io.github.profetgit.countryroads.plan.Workers.pool(1, io.github.profetgit.countryroads.plan.Workers.factory("CountryRoads-retrofit"));
     /** Unloaded deferred chunks loaded again to get their roads (chunk key -> server tick of the ticket). */
     private static final java.util.Map<Long, Integer> CATCH_UP = new ConcurrentHashMap<>();
-    private static final int CATCH_UP_AT_ONCE = 8, TICKET_TICKS = 400;
+    private static final int CATCH_UP_MIN = 8, CATCH_UP_MAX = 48, TICKET_TICKS = 200;
+    /** Where the last sweep stopped in a long list of waiting chunks. */
+    private static int sweepFrom;
     private static final Set<Long> PENDING = ConcurrentHashMap.newKeySet();
     public static final java.util.Map<String, Integer> craftedSeen = new java.util.concurrent.ConcurrentHashMap<>();
     public static long queued, painted, skippedLivedIn, skippedCrafted, plain, streetsPainted, leavesCleared;
@@ -63,6 +65,7 @@ public final class Retrofit {
     /** The server stopped: nothing queued for its world carries over to the next one opened in the same game. */
     public static void reset() {
         epoch++;
+        NO_VILLAGE.clear();
         PARTIAL.clear();
         REVISIT.clear();
         RoadColumns.forget();
@@ -80,6 +83,7 @@ public final class Retrofit {
                     if ((dx | dz) != 0 && PARTIAL.containsKey(k)) REVISIT.add(k);
                 }
         RoadColumns.loaded(chunk);
+        if (generated) watchVillage(level, chunk);
         // a chunk the wait cap let generate before its roads were planned is painted like an old one, setting or not
         boolean deferred = io.github.profetgit.countryroads.plan.RoadGate.deferred(pos);
         if (deferred) io.github.profetgit.countryroads.plan.RoadGate.finished(pos);
@@ -104,6 +108,28 @@ public final class Retrofit {
                     CountryRoads.LOG.error("Road retrofit planning failed for {}", pos, err);
                 } else READY.add(m);
             });
+    }
+
+    private static final Set<String> NO_VILLAGE = ConcurrentHashMap.newKeySet();
+
+    /** A village the oracle predicted at this start chunk that the generated chunk does not hold: said once per structure, so a player's log shows which mod or pack changed it. */
+    private static void watchVillage(ServerLevel level, LevelChunk chunk) {
+        try {
+            RoadNetwork n = RoadNetwork.get(level);
+            if (n == null) return;
+            var v = n.oracle.known(chunk.getPos());
+            if (v == null || v.destination()) return;
+            var registry = level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.STRUCTURE);
+            for (var e : chunk.getAllStarts().entrySet()) {
+                var key = registry.getKey(e.getKey());
+                if (key != null && key.equals(v.structure()) && e.getValue().isValid()) return;
+            }
+            if (NO_VILLAGE.add(v.structure().toString()))
+                CountryRoads.LOG.warn("Country Roads: predicted village {} at {} (chunk {}) did not generate. Another mod or data pack changed structure generation there; roads to such villages end at nothing.",
+                    v.structure(), v.pos(), chunk.getPos());
+        } catch (Throwable t) {
+            // a log line only
+        }
     }
 
     /** Dev checks wait for this: jobs queued, or a loaded deferred chunk the sweep has not queued yet (server thread). */
@@ -139,20 +165,33 @@ public final class Retrofit {
             it.remove();
         }
         if (now % 40 != 0 && CATCH_UP.isEmpty()) return;
-        for (long k : io.github.profetgit.countryroads.plan.RoadGate.deferredChunks()) {
+        long[] waiting = io.github.profetgit.countryroads.plan.RoadGate.deferredChunks();
+        if (waiting.length == 0) return;
+        // a long backlog loads more chunks at once, and only for plans that are done (a chunk loaded for nothing holds a ticket for nothing)
+        int atOnce = Math.min(CATCH_UP_MAX, CATCH_UP_MIN + waiting.length / 16);
+        RoadNetwork n = RoadNetwork.get(level);
+        long until = System.nanoTime() + SWEEP_NANOS;
+        int start = sweepFrom % waiting.length, seen = 0;
+        for (; seen < waiting.length; seen++) {
+            if ((seen & 31) == 31 && System.nanoTime() > until) break;
+            long k = waiting[(start + seen) % waiting.length];
             if (PENDING.contains(k)) continue;
             LevelChunk c = level.getChunkSource().getChunkNow(ChunkPos.getX(k), ChunkPos.getZ(k));
             if (c != null) onLoad(level, c, false);
-            else if (CATCH_UP.size() < CATCH_UP_AT_ONCE && io.github.profetgit.countryroads.plan.RoadGate.finished(k) && !CATCH_UP.containsKey(k)) {
+            else if (CATCH_UP.size() < atOnce && io.github.profetgit.countryroads.plan.RoadGate.finished(k) && !CATCH_UP.containsKey(k)
+                && (n == null || n.plansReady(ChunkPos.getX(k), ChunkPos.getZ(k), 60))) {
                 io.github.profetgit.countryroads.world.TicketCompat.addSurvey(level, new ChunkPos(ChunkPos.getX(k), ChunkPos.getZ(k)));
                 CATCH_UP.put(k, now);
             }
         }
+        sweepFrom = start + seen;
     }
 
-    public static void tick() {
+    public static void tick(net.minecraft.server.MinecraftServer server) {
         if (paused) return;
-        long until = System.nanoTime() + BUDGET_NANOS;
+        // a tick with time to spare lets more late paints through (the backlog after a pregeneration)
+        long last = server.getTickTimesNanos()[(server.getTickCount() + 99) % 100];
+        long until = System.nanoTime() + (last < 20_000_000L && !READY.isEmpty() ? BUDGET_IDLE_NANOS : BUDGET_NANOS);
         if (!REVISIT.isEmpty()) {
             var it = REVISIT.iterator();
             while (it.hasNext() && System.nanoTime() < until) {
@@ -290,10 +329,65 @@ public final class Retrofit {
         if (s.is(Blocks.STONE_SLAB) || s.is(Blocks.ANDESITE_SLAB)) return false;
         return s.is(BlockTags.PLANKS) || s.is(BlockTags.WOOL) || s.is(BlockTags.BEDS) || s.is(BlockTags.DOORS) || s.is(Blocks.CHEST)
             || s.is(Blocks.CRAFTING_TABLE) || s.is(Blocks.FURNACE) || s.is(Blocks.TORCH) || s.is(Blocks.WALL_TORCH) || s.is(Blocks.GLASS)
-            || s.is(BlockTags.FENCES) || s.is(Blocks.FARMLAND) || s.is(BlockTags.STAIRS) || s.is(BlockTags.SLABS) || s.is(Blocks.COBBLESTONE)
+            || s.is(BlockTags.FENCES) || s.is(Blocks.FARMLAND) || s.is(BlockTags.STAIRS) || (s.is(BlockTags.SLABS) && !terrainSlab(s)) || s.is(Blocks.COBBLESTONE)
             || s.is(Blocks.STONE_BRICKS) || s.is(BlockTags.SIGNS) || s.is(Blocks.LANTERN)
             || s.is(BlockTags.WALLS) || s.is(BlockTags.FENCE_GATES) || s.is(BlockTags.TRAPDOORS) || s.is(BlockTags.IMPERMEABLE) || s.is(Blocks.BRICKS)
             || s.is(BlockTags.BANNERS) || s.is(BlockTags.CAMPFIRES) || s.is(Blocks.BOOKSHELF) || BUILT.computeIfAbsent(s.getBlock(), Retrofit::builtByName);
+    }
+
+    private static final net.minecraft.tags.TagKey<net.minecraft.world.level.block.Block> TERRAIN_SLABS = slabTag("terrain_slabs"), BUILT_SLABS = slabTag("built_slabs");
+
+    private static net.minecraft.tags.TagKey<net.minecraft.world.level.block.Block> slabTag(String path) {
+        return net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BLOCK,
+            net.minecraft.resources.Identifier.fromNamespaceAndPath("countryroads", path));
+    }
+
+    /** Dev: -Dcountryroads.noTerrainSlabs=true counts every slab as a build again (the old rule). */
+    private static final boolean SLABS_OFF = Boolean.getBoolean("countryroads.noTerrainSlabs");
+    private static final java.util.Map<BlockState, Boolean> TERRAIN_SLAB = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Tags can change on a data pack reload. */
+    public static void forgetTerrainSlabs() {
+        TERRAIN_SLAB.clear();
+    }
+
+    /**
+     * A slab a terrain mod lays on natural ground to smooth hills (Countered's Terrain Slabs): ground, not a build.
+     * The tag countryroads:built_slabs says no and countryroads:terrain_slabs says yes; otherwise a slab of another
+     * mod (never vanilla: those are builds) whose name minus "_slab" is a natural ground block (grass, dirt, sand,
+     * stone...), bottom or double, not waterlogged. Per state, cached.
+     */
+    public static boolean terrainSlab(BlockState s) {
+        if (SLABS_OFF) return false;
+        if (!(s.getBlock() instanceof net.minecraft.world.level.block.SlabBlock) && !s.is(BlockTags.SLABS)) return false;
+        return TERRAIN_SLAB.computeIfAbsent(s, Retrofit::terrainSlabRule);
+    }
+
+    private static boolean terrainSlabRule(BlockState s) {
+        if (!(s.getBlock() instanceof net.minecraft.world.level.block.SlabBlock) || s.getValue(net.minecraft.world.level.block.SlabBlock.WATERLOGGED)
+            || s.getValue(net.minecraft.world.level.block.SlabBlock.TYPE) == net.minecraft.world.level.block.state.properties.SlabType.TOP) return false;
+        if (s.is(BUILT_SLABS)) return false;
+        if (s.is(TERRAIN_SLABS)) return true;
+        net.minecraft.resources.Identifier id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(s.getBlock());
+        if (id.getNamespace().equals("minecraft") || !id.getPath().endsWith("_slab")) return false;
+        String name = id.getPath().substring(0, id.getPath().length() - 5);
+        for (String ns : new String[]{id.getNamespace(), "minecraft"})
+            for (String n : new String[]{name, name + "_block"}) {
+                var b = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getOptional(net.minecraft.resources.Identifier.fromNamespaceAndPath(ns, n));
+                if (b.isPresent() && naturalBase(b.get().defaultBlockState())) return true;
+            }
+        return false;
+    }
+
+    private static boolean naturalBase(BlockState d) {
+        return !isCrafted(d) && (d.is(BlockTags.DIRT) || d.is(Blocks.GRASS_BLOCK) || d.is(Blocks.PODZOL) || d.is(Blocks.MUD) || d.is(BlockTags.SAND) || d.is(BlockTags.BASE_STONE_OVERWORLD) || d.is(Blocks.TERRACOTTA) || d.is(Blocks.GRAVEL)
+            || d.is(Blocks.CLAY) || d.is(Blocks.SNOW_BLOCK) || d.is(Blocks.SANDSTONE) || d.is(Blocks.RED_SANDSTONE) || d.is(Blocks.NETHERRACK) || d.is(Blocks.MYCELIUM));
+    }
+
+    /** The top block of a column is a bottom terrain slab on natural ground: the ground is the block under it, the slab a cover like a plant. */
+    public static boolean slabCover(BlockState top, BlockState below) {
+        return terrainSlab(top) && top.getValue(net.minecraft.world.level.block.SlabBlock.TYPE) == net.minecraft.world.level.block.state.properties.SlabType.BOTTOM
+            && !isCrafted(below) && !below.is(BlockTags.LOGS) && below.getFluidState().isEmpty();
     }
 
     private static final java.util.Map<net.minecraft.world.level.block.Block, Boolean> BUILT = new java.util.concurrent.ConcurrentHashMap<>();

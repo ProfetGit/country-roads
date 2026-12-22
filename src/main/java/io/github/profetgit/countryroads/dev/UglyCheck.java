@@ -125,7 +125,7 @@ public final class UglyCheck {
         // a road is not the road's doing: only the road's own width counts.
         float[] wall = new float[len], trench = new float[len];
         for (int i = 2; i < len - 2; i++) {
-            if (!own[i] || p.kind[i] != EdgePlan.GROUND) continue;
+            if (!own[i] || p.kind[i] != EdgePlan.GROUND || p.open != null && p.open[i]) continue;
             wall[i] = p.y[i] - Math.max(here[i].ground(), here[i].water());
             int[] five = new int[5];
             for (int k = 0; k < 5; k++) five[k] = here[i + k - 2].ground();
@@ -222,7 +222,7 @@ public final class UglyCheck {
         // ruler-straight
         for (int i = 0; i < len; ) {
             int j = i + 1;
-            while (j < len && p.kind[j] == EdgePlan.GROUND && p.kind[i] == EdgePlan.GROUND && straight(p, i, j)) j++;
+            while (j < len && p.kind[j] == EdgePlan.GROUND && p.kind[i] == EdgePlan.GROUND && !(p.open != null && p.open[j]) && straight(p, i, j)) j++;
             if (j - i > 96 && own[(i + j - 1) / 2]) {
                 fault(out, "straight", p, (i + j - 1) / 2, j - i);
                 i = j;

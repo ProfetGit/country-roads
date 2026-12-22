@@ -36,6 +36,24 @@ public final class EdgePlan {
     public boolean[] wet;
     /** Dev: road height minus the terrain sample's ground (the fill a GROUND sample needs), where the sample is wet; else 0. */
     public byte[] wetFill;
+    /** Bridges off: samples of an open crossing (a river or lake the road does not bridge): nothing is painted there. Null when bridges are on. */
+    public boolean[] open;
+
+    /** Dev: open crossings (runs of open samples) and how many of them hold a sample another road paints (a join in the water). */
+    public int[] openRuns() {
+        int runs = 0, joined = 0;
+        for (int i = 0; open != null && i < open.length; ) {
+            if (!open[i]) {
+                i++;
+                continue;
+            }
+            runs++;
+            boolean sh = false;
+            for (; i < open.length && open[i]; i++) sh |= shared != null && shared[i];
+            if (sh) joined++;
+        }
+        return new int[]{runs, joined};
+    }
     /** Planner's natural ground per sample (dev stats: fill heights). */
     public float[] ground;
     /** Wood style for decks: 0 spruce, 1 oak, 2 mangrove, 3 dark oak. */

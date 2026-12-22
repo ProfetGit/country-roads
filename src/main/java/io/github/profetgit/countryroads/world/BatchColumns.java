@@ -29,6 +29,12 @@ public final class BatchColumns {
     private BatchColumns() {}
 
     static final int NONE = Integer.MIN_VALUE;
+    /** 26.3+: density is sampled a volume at a time (a terrain mod may build tiles for a wide one). */
+    //? if >=26.3 {
+    static final boolean VOLUMES = true;
+    //?} else {
+    /*static final boolean VOLUMES = false;
+    *///?}
 
     /** HolderHolderMixin can memoise HolderHolder.mapAll (26.2+ maps through mapChildren; the fast wrap needs the memo). */
     //? if <26.2 {
@@ -40,16 +46,18 @@ public final class BatchColumns {
     /** Off: ChunkNoise uses vanilla wrap (`-Dcountryroads.slowWrap=true`; samplebench toggles it). */
     public static volatile boolean FAST_WRAP = DAG_MIXIN && !Boolean.getBoolean("countryroads.slowWrap");
 
-    /** Single-column misses in a chunk before it is batched. */
-    static final int SINGLES = 1;
+    /**
+     * Single-column misses in a chunk before it is batched (-Dcountryroads.batchAfter=N). 26.3 samples a volume, so a
+     * chunk costs many single columns there and a chunk is only batched once it has missed about as many.
+     */
+    //? if >=26.3 {
+    static final int SINGLES = Integer.getInteger("countryroads.batchAfter", 10);
+    //?} else {
+    /*static final int SINGLES = Integer.getInteger("countryroads.batchAfter", 1);
+    *///?}
 
-    /** 26.3 samples a volume: a chunk costs ~12 single columns there (measured), so it stays on getBaseColumn. */
     static boolean supports(ChunkGenerator generator) {
-        //? if >=26.3 {
-        return false;
-        //?} else {
-        /*return generator instanceof NoiseBasedChunkGenerator;
-        *///?}
+        return generator instanceof NoiseBasedChunkGenerator;
     }
 
     /** Index of a column inside the arrays: (z & 15) * 16 + (x & 15). */
@@ -198,6 +206,23 @@ public final class BatchColumns {
         return true;
         *///?}
     }
+
+    //? if <1.21.2 {
+    /*static ColumnEngine engine(ChunkGenerator generator, net.minecraft.world.level.LevelHeightAccessor level, RandomState randomState) {
+        if (!(generator instanceof NoiseBasedChunkGenerator noiseGen)) return null;
+        NoiseGeneratorSettings settings = noiseGen.generatorSettings().value();
+        return ColumnEngine.create(randomState, settings, settings.noiseSettings().clampToHeightAccessor(level), level.getMinY(),
+            ((NoiseBasedChunkGeneratorAccessor) (Object) noiseGen).countryroads$globalFluidPicker().get(), MARKER.get());
+    }
+    *///?}
+    //? if >=26.4 {
+    /*static ColumnEngine engine(ChunkGenerator generator, net.minecraft.world.level.LevelHeightAccessor level, RandomState randomState, java.util.concurrent.ConcurrentHashMap<Long, float[]> tiles) {
+        if (!(generator instanceof NoiseBasedChunkGenerator noiseGen)) return null;
+        NoiseGeneratorSettings settings = noiseGen.generatorSettings().value();
+        return ColumnEngine.create(randomState, settings, settings.noiseSettings().clampToHeightAccessor(level), level.getMinY(),
+            ((NoiseBasedChunkGeneratorAccessor) (Object) noiseGen).countryroads$globalFluidPicker().get(), tiles);
+    }
+    *///?}
 
     /** Same test as the single-column scan; true when this block is the ground (column finished). */
     private static boolean scan(BlockState state, int y, int col, int[] ground, int[] water) {

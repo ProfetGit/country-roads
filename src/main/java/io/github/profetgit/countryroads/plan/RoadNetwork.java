@@ -143,6 +143,7 @@ public final class RoadNetwork {
             : new io.github.profetgit.countryroads.world.StructureOracle(level, Set.of());
         this.planner.structures = structures;
         this.planner.revision = io.github.profetgit.countryroads.Config.world().revision;
+        this.planner.bridges = io.github.profetgit.countryroads.Config.world().bridges;
     }
 
     /** Piece boxes of predicted structures that reach into this chunk (3 blocks around it). */
@@ -160,9 +161,11 @@ public final class RoadNetwork {
     /** Dev: no roads at all (a control for timing tests). */
     private static final boolean OFF = Boolean.getBoolean("countryroads.off");
 
-    /** null outside the overworld or when the world has no villages. */
+    /** null outside the overworld, when the world has no villages, or (revision 7) has structures switched off. */
     public static RoadNetwork get(ServerLevel level) {
         if (OFF || level.dimension() != Level.OVERWORLD) return null;
+        // revision 7: no villages will ever generate in a world made without structures, so no roads between them
+        if (io.github.profetgit.countryroads.Config.world().revision >= 7 && !io.github.profetgit.countryroads.world.GenCompat.structuresOn(level)) return null;
         RoadNetwork n = NETWORKS.computeIfAbsent(level, RoadNetwork::new);
         return n.oracle.setCount() == 0 ? null : n;
     }

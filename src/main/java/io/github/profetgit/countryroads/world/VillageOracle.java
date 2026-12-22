@@ -213,6 +213,15 @@ public final class VillageOracle {
         return out;
     }
 
+    /** The village predicted in this start chunk, only if some find() already worked it out (never computes). */
+    public Village known(ChunkPos c) {
+        for (var m : memo) {
+            Optional<Village> v = m.get(c.pack());
+            if (v != null && v.isPresent()) return v.get();
+        }
+        return null;
+    }
+
     private final ConcurrentHashMap<Long, Footprint> footprints = new ConcurrentHashMap<>();
 
     /**
@@ -315,7 +324,7 @@ public final class VillageOracle {
         if (!set.placement().isStructureChunk(state, c.x(), c.z())) return Optional.empty();
         List<StructureSet.StructureSelectionEntry> options = new ArrayList<>(set.structures());
         if (options.size() == 1) {
-            Optional<Village> v = tryGenerate(options.getFirst(), c);
+            Optional<Village> v = tryGenerate(set, options.getFirst(), c);
             return v == null ? Optional.empty() : v;
         }
         WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
@@ -331,7 +340,7 @@ public final class VillageOracle {
                 index++;
             }
             var selected = options.get(index);
-            Optional<Village> v = tryGenerate(selected, c);
+            Optional<Village> v = tryGenerate(set, selected, c);
             if (v != null) return v;
             options.remove(index);
             total -= selected.weight();
@@ -340,9 +349,11 @@ public final class VillageOracle {
     }
 
     /** null when this option fails (try the next); empty when a non-village structure wins the chunk. */
-    private Optional<Village> tryGenerate(StructureSet.StructureSelectionEntry entry, ChunkPos c) {
+    private Optional<Village> tryGenerate(StructureSet set, StructureSet.StructureSelectionEntry entry, ChunkPos c) {
         if (io.github.profetgit.countryroads.compat.IntegratedVillages.cancels(entry.structure(), revision)) return null;
         if (BrokenStructures.is(entry.structure())) return Optional.empty();
+        // revision 7: a start another mod cancels is an option that fails, like Integrated Villages' above
+        if (revision >= 7 && !StartDry.reaches(level, generator, state, randomState, sampler.get(), set, entry, c)) return null;
         Structure structure = entry.structure().value();
         var ctx = GenCompat.context(level, generator, sampler.get(), randomState, state.getLevelSeed(), c, structure.biomes()::contains);
         var stub = BrokenStructures.run(entry.structure(), () -> FastHeights.with(() -> structure.findValidGenerationPoint(ctx)), Optional.<Structure.GenerationStub>empty());
@@ -356,6 +367,7 @@ public final class VillageOracle {
         if (destinations ? !isDestination(entry.structure(), extraIds, revision) : !isVillage(entry.structure(), extraIds, revision)) return Optional.empty();
         if (revision >= 3 && aloft(level, generator, randomState, stub.get().position())) return Optional.empty();
         Identifier id = entry.structure().unwrapKey().map(k -> k.identifier()).orElse(Identifier.withDefaultNamespace("unknown"));
+        if (revision >= 7 && OldChunks.missing(level, id.toString(), c)) return Optional.empty();
         return Optional.of(new Village(id, c, stub.get().position(), destinations));
     }
 

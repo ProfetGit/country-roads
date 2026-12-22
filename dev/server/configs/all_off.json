@@ -1,6 +1,7 @@
 {
   "newWorlds": {
     "villageStreets": false,
+    "bridges": false,
     "signposts": false,
     "waysideCamps": false,
     "roadsideProps": 0,

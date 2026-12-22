@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.block.Block;
@@ -27,7 +28,7 @@ import net.minecraft.world.level.block.state.properties.Property;
  * The roadside prop templates (data/countryroads/props/*.json, written by dev/props/export.py): a cell list in a local
  * frame (x along the road, +z toward the road for front "road", away from it for "away", y 0 = the floor a player
  * stands on, y below 0 replaces ground), a palette with "@main" standing for the biome's wood, containers that get a
- * loot table and cushions.
+ * loot table and cushions. A data pack may replace any of the files (see {@link #reload}).
  */
 public final class Props {
     private Props() {}
@@ -119,63 +120,141 @@ public final class Props {
         }
     }
 
-    private static final Prop[] ALL = new Prop[NAMES.length];
-    public static final boolean OK;
+    /** One immutable set of props (null = switched off or unreadable) and where each came from; swapped whole. */
+    private record Table(Prop[] props, String[] source) {}
 
-    static {
-        boolean ok = true;
+    private static final int MAX_CELLS = 4096, MIN_Y = -16, MAX_Y = 32;
+    private static final Table BUILTIN = builtin();
+    private static volatile Table table = BUILTIN;
+
+    private static Table builtin() {
+        Prop[] all = new Prop[NAMES.length];
+        String[] src = new String[NAMES.length];
         for (int i = 0; i < NAMES.length; i++) {
-            try {
-                ALL[i] = load(i, NAMES[i]);
+            src[i] = "jar";
+            try (var in = Props.class.getResourceAsStream("/data/countryroads/props/" + NAMES[i] + ".json")) {
+                all[i] = parseProp(i, NAMES[i], JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject(), false);
             } catch (Exception e) {
-                ok = false;
-                CountryRoads.LOG.error("Country Roads: the prop template {} could not be read", NAMES[i], e);
+                src[i] = "none";
+                CountryRoads.LOG.error("Country Roads: the built-in prop {} could not be read", NAMES[i], e);
             }
         }
-        OK = ok;
+        return new Table(all, src);
     }
 
+    /** The prop, or null when it is switched off ("blocks": []) or unreadable. Read it once per job: a /reload swaps the table. */
     public static Prop get(int id) {
-        return ALL[id];
+        return table.props[id];
     }
 
     public static Prop byName(String name) {
-        for (int i = 0; i < NAMES.length; i++) if (NAMES[i].equals(name)) return ALL[i];
+        for (int i = 0; i < NAMES.length; i++) if (NAMES[i].equals(name)) return table.props[i];
         return null;
     }
 
-    private static Prop load(int id, String name) throws Exception {
-        try (var in = Props.class.getResourceAsStream("/data/countryroads/props/" + name + ".json")) {
-            JsonObject o = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
-            JsonArray pal = o.getAsJsonArray("palette");
-            String[] palette = new String[pal.size()];
-            for (int i = 0; i < palette.length; i++) palette[i] = pal.get(i).getAsString();
-            List<Cell> cells = new ArrayList<>();
-            for (JsonElement e : o.getAsJsonArray("blocks")) {
-                JsonArray a = e.getAsJsonArray();
-                cells.add(new Cell(a.get(0).getAsInt(), a.get(1).getAsInt(), a.get(2).getAsInt(), a.get(3).getAsInt()));
+    /** "name=source" per prop, for the dev checks. */
+    public static String sources() {
+        Table t = table;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < NAMES.length; i++) sb.append(i == 0 ? "" : " ").append(NAMES[i]).append('=').append(t.props[i] == null ? "off" : t.source[i]);
+        return sb.toString();
+    }
+
+    /** Back to the props in the jar (server stopped), so the next world starts clean. */
+    public static void reset() {
+        table = BUILTIN;
+    }
+
+    /**
+     * Reads data/countryroads/props/<name>.json through the server's resource manager (the top pack wins), at server start
+     * and after /reload. Each file stands alone: a file that cannot be used is named in one warning and the built-in prop
+     * stays; "blocks": [] switches the prop off.
+     */
+    public static void reload(ResourceManager rm) {
+        Prop[] all = new Prop[NAMES.length];
+        String[] src = new String[NAMES.length];
+        for (int i = 0; i < NAMES.length; i++) {
+            Identifier id = Identifier.fromNamespaceAndPath(CountryRoads.ID, "props/" + NAMES[i] + ".json");
+            all[i] = BUILTIN.props[i];
+            src[i] = BUILTIN.source[i];
+            try {
+                var res = rm.getResource(id);
+                if (res.isEmpty()) continue;
+                String pack = res.get().sourcePackId();
+                try (var in = res.get().openAsReader()) {
+                    JsonObject o = JsonParser.parseReader(in).getAsJsonObject();
+                    JsonElement bl = o.get("blocks");
+                    if (bl != null && bl.isJsonArray() && bl.getAsJsonArray().isEmpty()) {
+                        all[i] = null;
+                        src[i] = pack;
+                        continue;
+                    }
+                    all[i] = parseProp(i, NAMES[i], o, true);
+                    src[i] = pack;
+                } catch (Exception e) {
+                    CountryRoads.LOG.warn("Country Roads: prop file {} from pack {} is not used ({}); the built-in {} stays", id, pack,
+                        e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName(), NAMES[i]);
+                }
+            } catch (Exception e) {
+                CountryRoads.LOG.warn("Country Roads: prop file {} could not be opened ({}); the built-in {} stays", id, e.toString(), NAMES[i]);
             }
-            cells.sort(Comparator.comparingInt(Cell::y));
-            List<Loot> loot = new ArrayList<>();
-            for (JsonElement e : o.getAsJsonArray("loot")) {
+        }
+        table = new Table(all, src);
+    }
+
+    private static Prop parseProp(int id, String name, JsonObject o, boolean strict) {
+        JsonElement fr = o.get("front");
+        String front = fr == null ? "road" : fr.getAsString();
+        if (strict && !front.equals("road") && !front.equals("away")) throw new IllegalArgumentException("\"front\" must be \"road\" or \"away\"");
+        JsonArray pal = o.getAsJsonArray("palette");
+        JsonArray blocks = o.getAsJsonArray("blocks");
+        if (pal == null || blocks == null) throw new IllegalArgumentException("\"palette\" and \"blocks\" are needed");
+        String[] palette = new String[pal.size()];
+        for (int i = 0; i < palette.length; i++) {
+            palette[i] = pal.get(i).getAsString();
+            if (strict) for (String w : WOOD_NAMES) parse(palette[i].replace("@main", w), true);
+        }
+        if (strict && blocks.size() > MAX_CELLS) throw new IllegalArgumentException("more than " + MAX_CELLS + " blocks");
+        List<Cell> cells = new ArrayList<>();
+        for (JsonElement e : blocks) {
+            JsonArray a = e.getAsJsonArray();
+            Cell c = new Cell(a.get(0).getAsInt(), a.get(1).getAsInt(), a.get(2).getAsInt(), a.get(3).getAsInt());
+            if (strict && (c.pal() < 0 || c.pal() >= palette.length)) throw new IllegalArgumentException("palette index " + c.pal() + " is out of range");
+            if (strict && (c.y() < MIN_Y || c.y() >= MAX_Y)) throw new IllegalArgumentException("a block at height " + c.y() + " is outside " + MIN_Y + ".." + (MAX_Y - 1));
+            cells.add(c);
+        }
+        cells.sort(Comparator.comparingInt(Cell::y));
+        List<Loot> loot = new ArrayList<>();
+        JsonArray la = o.getAsJsonArray("loot");
+        if (la != null)
+            for (JsonElement e : la) {
                 JsonObject l = e.getAsJsonObject();
-                loot.add(new Loot(l.get("x").getAsInt(), l.get("y").getAsInt(), l.get("z").getAsInt(), l.get("table").getAsString()));
+                String table = l.get("table").getAsString();
+                if (strict && Identifier.tryParse(table) == null) throw new IllegalArgumentException("bad loot table id " + table);
+                loot.add(new Loot(l.get("x").getAsInt(), l.get("y").getAsInt(), l.get("z").getAsInt(), table));
             }
-            List<Ent> ents = new ArrayList<>();
-            for (JsonElement e : o.getAsJsonArray("entities")) {
+        List<Ent> ents = new ArrayList<>();
+        JsonArray ea = o.getAsJsonArray("entities");
+        if (ea != null)
+            for (JsonElement e : ea) {
                 JsonObject l = e.getAsJsonObject();
                 DyeColor color = DyeColor.byName(l.get("color").getAsString(), DyeColor.WHITE);
                 Direction facing = Direction.byName(l.get("facing").getAsString());
                 ents.add(new Ent(l.get("type").getAsString(), l.get("x").getAsInt(), l.get("y").getAsFloat(), l.get("z").getAsInt(), color,
                     facing == null || facing.getAxis().isVertical() ? Direction.SOUTH : facing));
             }
-            return new Prop(id, name, "away".equals(o.get("front").getAsString()), palette, cells.toArray(new Cell[0]), loot.toArray(new Loot[0]),
-                ents.toArray(new Ent[0]));
-        }
+        Prop p = new Prop(id, name, "away".equals(front), palette, cells.toArray(new Cell[0]), loot.toArray(new Loot[0]), ents.toArray(new Ent[0]));
+        if (strict && (p.maxX - p.minX > 15 || p.maxZ - p.minZ > 15))
+            throw new IllegalArgumentException("too big: " + (p.maxX - p.minX + 1) + "x" + (p.maxZ - p.minZ + 1) + " blocks wide, 16x16 is the most");
+        return p;
     }
 
     /** "minecraft:block[prop=value,...]" as a state; an unknown block or property is logged and becomes air / is ignored. */
     static BlockState parse(String s) {
+        return parse(s, false);
+    }
+
+    private static BlockState parse(String s, boolean strict) {
         String id = s, props = "";
         int br = s.indexOf('[');
         if (br >= 0) {
@@ -184,6 +263,7 @@ public final class Props {
         }
         Identifier key = Identifier.tryParse(id);
         if (key == null || !BuiltInRegistries.BLOCK.containsKey(key)) {
+            if (strict) throw new IllegalArgumentException("unknown block " + s);
             CountryRoads.LOG.error("Country Roads: unknown block {} in a prop template", s);
             return Blocks.AIR.defaultBlockState();
         }
@@ -195,16 +275,18 @@ public final class Props {
                 String[] p = kv.split("=", 2);
                 Property<?> prop = def.getProperty(p[0]);
                 if (prop == null || p.length < 2) {
+                    if (strict) throw new IllegalArgumentException("unknown property " + kv + " in " + s);
                     CountryRoads.LOG.error("Country Roads: unknown property {} in a prop template ({})", kv, s);
                     continue;
                 }
-                state = with(state, prop, p[1]);
+                state = with(state, prop, p[1], strict);
             }
         return state;
     }
 
-    private static <T extends Comparable<T>> BlockState with(BlockState state, Property<T> p, String v) {
+    private static <T extends Comparable<T>> BlockState with(BlockState state, Property<T> p, String v, boolean strict) {
         return p.getValue(v).map(val -> state.setValue(p, val)).orElseGet(() -> {
+            if (strict) throw new IllegalArgumentException("bad value " + v + " for " + p.getName());
             CountryRoads.LOG.error("Country Roads: bad value {} for {} in a prop template", v, p.getName());
             return state;
         });

@@ -1,0 +1,15 @@
+{
+ "schemaVersion": 1,
+ "id": "slabtest",
+ "version": "1.0.0",
+ "name": "Slab Test",
+ "environment": "*",
+ "entrypoints": {
+  "main": [
+   "slabtest.SlabTest"
+  ]
+ },
+ "depends": {
+  "minecraft": "*"
+ }
+}

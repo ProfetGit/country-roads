@@ -118,7 +118,7 @@ public final class StructureOracle {
         if (!set.placement().isStructureChunk(state, c.x(), c.z())) return List.of();
         List<StructureSet.StructureSelectionEntry> options = new ArrayList<>(set.structures());
         if (options.size() == 1) {
-            List<Site> s = tryGenerate(options.getFirst(), c);
+            List<Site> s = tryGenerate(set, options.getFirst(), c);
             return s == null ? List.of() : s;
         }
         WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
@@ -134,7 +134,7 @@ public final class StructureOracle {
                 index++;
             }
             var selected = options.get(index);
-            List<Site> s = tryGenerate(selected, c);
+            List<Site> s = tryGenerate(set, selected, c);
             if (s != null) return s;
             options.remove(index);
             total -= selected.weight();
@@ -143,9 +143,10 @@ public final class StructureOracle {
     }
 
     /** null when this option fails (try the next); empty when a structure we ignore wins the chunk. */
-    private List<Site> tryGenerate(StructureSet.StructureSelectionEntry entry, ChunkPos c) {
+    private List<Site> tryGenerate(StructureSet set, StructureSet.StructureSelectionEntry entry, ChunkPos c) {
         if (io.github.profetgit.countryroads.compat.IntegratedVillages.cancels(entry.structure(), revision)) return null;
         if (BrokenStructures.is(entry.structure())) return List.of();
+        if (revision >= 7 && !StartDry.reaches(level, generator, state, randomState, sampler.get(), set, entry, c)) return null;
         Structure structure = entry.structure().value();
         boolean want = wanted(entry.structure(), extras, revision);
         List<BoundingBox> boxes = BrokenStructures.run(entry.structure(), () -> VillageOracle.jigsaw(() -> {

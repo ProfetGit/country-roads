@@ -259,6 +259,20 @@ final class NetworkCheck {
         int nComp = 0;
         for (Village r : roots) nComp++;
         Set<Integer> landPieces = new java.util.HashSet<>(landOf.values());
+        int bridgeS = 0, walkS = 0, wetS = 0, wetEnds = 0, openC = 0, openJ = 0;
+        for (EdgePlan p : plans.values()) {
+            if (p == null) continue;
+            for (int k = 0; k < p.length(); k++) {
+                if (p.kind[k] == EdgePlan.BRIDGE) bridgeS++;
+                if (p.kind[k] == EdgePlan.BOARDWALK) walkS++;
+                if (p.kind[k] == EdgePlan.BRIDGE && p.wet != null && p.wet[k]) wetS++;
+            }
+            int[] or = p.openRuns();
+            openC += or[0];
+            openJ += or[1];
+            if (p.wet != null && (p.wet[0] || p.wet[p.length() - 1])) wetEnds++;
+        }
+        out.add("CR-NET-BRIDGES bridgeSamples=" + bridgeS + " boardwalkSamples=" + walkS + " bridgeOverWater=" + wetS + " wetEnds=" + wetEnds + " openCrossings=" + openC + " openJoinedInWater=" + openJ);
         boolean ok = missed == 0 && ocean == 0;
         out.add(0, String.format("CR-NET %s villages=%d edges=%d routed=%d failed=%d roadComponents=%d landPieces=%d missed=%d isolated=%d oceanSamples=%d"
                 + " long=%d/%d fallbacks=%d/%d waterSplits=%d joinedOutside=%d routeMs=%d regionMsMax=%d regions=%d planWallS=%.1f landCells=%d landSampleS=%.1f",

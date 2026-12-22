@@ -26,6 +26,8 @@ import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 
 public final class DevCommands {
+    /** Whose slabs `slabify` lays (the test mod's by default). */
+    private static final String SLAB_NS = System.getProperty("countryroads.slabNs", "slabtest");
     /** Tick-sliced dev jobs; each returns true when finished. Run one per server tick so chunks can unload. */
     private static final java.util.ArrayDeque<java.util.function.BooleanSupplier> TASKS = new java.util.ArrayDeque<>();
 
@@ -381,6 +383,16 @@ public final class DevCommands {
                             CountryRoads.LOG.info("CR-NOTICE sent=" + sent + " players=" + players);
                             return 1;
                         })))))))
+            .then(Commands.literal("slabify")
+                .then(Commands.argument("radius", IntegerArgumentType.integer(4, 200))
+                    .executes(c -> SlabCheck.slabify(c.getSource(), IntegerArgumentType.getInteger(c, "radius"), SLAB_NS, false))
+                    .then(Commands.literal("carpet")
+                        .executes(c -> SlabCheck.slabify(c.getSource(), IntegerArgumentType.getInteger(c, "radius"), SLAB_NS, true)))))
+            .then(Commands.literal("patio")
+                .then(Commands.argument("x", IntegerArgumentType.integer()).then(Commands.argument("z", IntegerArgumentType.integer())
+                    .executes(c -> SlabCheck.patio(c.getSource(), IntegerArgumentType.getInteger(c, "x"), IntegerArgumentType.getInteger(c, "z"), false))
+                    .then(Commands.literal("check")
+                        .executes(c -> SlabCheck.patio(c.getSource(), IntegerArgumentType.getInteger(c, "x"), IntegerArgumentType.getInteger(c, "z"), true))))))
             .then(Commands.literal("nearroad")
                 .then(Commands.argument("x", IntegerArgumentType.integer()).then(Commands.argument("z", IntegerArgumentType.integer())
                     .executes(c -> nearRoad(c.getSource(), IntegerArgumentType.getInteger(c, "x"), IntegerArgumentType.getInteger(c, "z"))))))
@@ -525,6 +537,9 @@ public final class DevCommands {
                     + " painted=" + io.github.profetgit.countryroads.retro.Retrofit.painted + " keptOff=" + io.github.profetgit.countryroads.retro.Retrofit.skippedCrafted
                     + " blockedWaits=" + io.github.profetgit.countryroads.plan.RoadNetwork.blockedWaits.sum()
                     + " blockedMs=" + io.github.profetgit.countryroads.plan.RoadNetwork.blockedNanos.sum() / 1_000_000
+                    + " denseMisses=" + TerrainSampler.DENSE_MISSES.sum() + " sparseMisses=" + TerrainSampler.SPARSE_MISSES.sum() + " batchFills=" + TerrainSampler.BATCH_FILLS.sum()
+                    + " chunksByDenseMisses=" + missHist() + " routes=" + io.github.profetgit.countryroads.route.Router.ROUTES.sum() + " routeCells=" + io.github.profetgit.countryroads.route.Router.ROUTE_CELLS.sum()
+                    + " ellipseCells=" + io.github.profetgit.countryroads.route.Router.ELLIPSE_CELLS.sum() + " prefetched=" + TerrainSampler.PREFETCHED.sum()
                     + " columns=" + n + " usPerColumn=" + (n == 0 ? 0 : io.github.profetgit.countryroads.world.TerrainSampler.columnNanos.sum() / 1000 / n));
                 return 1;
             }))
@@ -540,8 +555,25 @@ public final class DevCommands {
                     .then(Commands.literal("line").executes(DevCommands::sampleLine))))
             .then(Commands.literal("samplebench")
                 .then(Commands.argument("count", IntegerArgumentType.integer(1, 100000)).executes(DevCommands::sampleBench)))
+            .then(Commands.literal("fillbench")
+                .then(Commands.argument("count", IntegerArgumentType.integer(1, 2000)).executes(c -> fillBench(c, 16))
+                    .then(Commands.argument("singles", IntegerArgumentType.integer(1, 256)).executes(c -> fillBench(c, IntegerArgumentType.getInteger(c, "singles"))))))
             .then(Commands.literal("samplecheck")
                 .then(Commands.argument("count", IntegerArgumentType.integer(1, 100000)).executes(DevCommands::sampleCheck))));
+    }
+
+    private static String missHist() {
+        var h = TerrainSampler.MISS_HIST;
+        StringBuilder sb = new StringBuilder();
+        int[] edges = {1, 2, 4, 8, 12, 16, 32, 39};
+        int lo = 1;
+        for (int e : edges) {
+            long sum = 0;
+            for (int i = lo; i <= Math.min(e, h.length() - 1); i++) sum += h.get(i);
+            sb.append(lo == e ? "" + lo : lo + "-" + e).append(':').append(sum).append(' ');
+            lo = e + 1;
+        }
+        return sb.toString().trim().replace(' ', ',');
     }
 
     private static int villages(CommandContext<CommandSourceStack> c) {
@@ -704,7 +736,10 @@ public final class DevCommands {
             extra.removeAll(actual);
             String verdict = missing.isEmpty() && extra.isEmpty() ? "PASS" : "FAIL";
             String line = "CR-ORACLE " + verdict + " chunks=" + total + " predicted=" + predicted.size() + " actual=" + actual.size()
-                + " missing=" + missing + " extra=" + extra + " predictMs=" + predictMs + " genMs=" + genMs;
+                + " missing=" + missing + " extra=" + extra + " predictMs=" + predictMs + " genMs=" + genMs
+                + " dry=" + io.github.profetgit.countryroads.world.StartDry.calls.sum() + "/cancelled=" + io.github.profetgit.countryroads.world.StartDry.cancelled.sum()
+                + "/failed=" + io.github.profetgit.countryroads.world.StartDry.failed.sum() + "/us=" + io.github.profetgit.countryroads.world.StartDry.nanos.sum() / 1000 / Math.max(1, io.github.profetgit.countryroads.world.StartDry.calls.sum())
+                + " oldReads=" + io.github.profetgit.countryroads.world.OldChunks.reads.sum() + " oldDropped=" + io.github.profetgit.countryroads.world.OldChunks.dropped.sum();
             CountryRoads.LOG.info(line);
             src.sendSuccess(() -> Component.literal(line), false);
             return true;
@@ -767,19 +802,25 @@ public final class DevCommands {
         int n = IntegerArgumentType.getInteger(c, "count");
         BlockPos at = BlockPos.containing(c.getSource().getPosition());
         RandomSource rnd = RandomSource.create(17);
-        long[] ns = new long[3];
+        long[] ns = new long[4];
         int mismatches = 0;
-        boolean was = io.github.profetgit.countryroads.world.BatchColumns.FAST_WRAP;
+        boolean was = io.github.profetgit.countryroads.world.BatchColumns.FAST_WRAP, engine = TerrainSampler.ENGINE;
+        TerrainSampler sampler = new TerrainSampler(level);
         try {
             for (int i = 0; i < n; i++) {
-                for (int m = 0; m < 3; m++) {
+                for (int m = 0; m < 4; m++) {
                     int x = at.getX() + (rnd.nextInt(2001) - 1000) * 16 + 8, z = at.getZ() + (rnd.nextInt(2001) - 1000) * 16 + 8;
-                    TerrainSampler sampler = new TerrainSampler(level);
+                    // the engine as the router uses it: neighbouring cells one after the other
+                    if (m == 3) {
+                        x = (at.getX() >> 4 << 4) + 8 + (i % 40) * 16;
+                        z = (at.getZ() >> 4 << 4) + 8 + (i / 40) * 16;
+                    }
                     long t0 = System.nanoTime();
                     TerrainSampler.Sample s;
                     if (m == 0) s = sampler.sampleColumn(x, z);
                     else {
-                        io.github.profetgit.countryroads.world.BatchColumns.FAST_WRAP = m == 2;
+                        TerrainSampler.ENGINE = m == 3;
+                        io.github.profetgit.countryroads.world.BatchColumns.FAST_WRAP = m >= 2;
                         s = sampler.sampleSparse(x, z);
                     }
                     ns[m] += System.nanoTime() - t0;
@@ -788,11 +829,41 @@ public final class DevCommands {
             }
         } finally {
             io.github.profetgit.countryroads.world.BatchColumns.FAST_WRAP = was;
+            TerrainSampler.ENGINE = engine;
         }
-        String line = String.format("CR-SAMPLEBENCH n=%d usVanilla=%.0f usSlowWrap=%.0f usFastWrap=%.0f mismatches=%d", n, ns[0] / 1e3 / n, ns[1] / 1e3 / n, ns[2] / 1e3 / n, mismatches);
+        String line = String.format("CR-SAMPLEBENCH n=%d usVanilla=%.0f usSlowWrap=%.0f usFastWrap=%.0f usEngine=%.0f mismatches=%d", n, ns[0] / 1e3 / n, ns[1] / 1e3 / n, ns[2] / 1e3 / n, ns[3] / 1e3 / n, mismatches);
         CountryRoads.LOG.info(line);
         c.getSource().sendSuccess(() -> Component.literal(line), false);
         return mismatches;
+    }
+
+    /** `fillbench <chunks> [singles]`: whole-chunk batch against single columns in far-apart chunks (CR-FILLBENCH; the first 3 chunks warm up). */
+    private static int fillBench(CommandContext<CommandSourceStack> c, int singles) {
+        ServerLevel level = c.getSource().getLevel();
+        int n = IntegerArgumentType.getInteger(c, "count");
+        BlockPos at = BlockPos.containing(c.getSource().getPosition());
+        RandomSource rnd = RandomSource.create(23);
+        TerrainSampler sampler = new TerrainSampler(level);
+        long fill = 0, single = 0, bad = 0;
+        int counted = 0;
+        for (int i = 0; i < n + 3; i++) {
+            int cx = (at.getX() >> 4) + rnd.nextInt(4001) - 2000, cz = (at.getZ() >> 4) + rnd.nextInt(4001) - 2000;
+            long[] r = sampler.benchChunk(cx, cz, singles);
+            if (r[0] < 0) {
+                c.getSource().sendFailure(Component.literal("CR-FILLBENCH batch unsupported"));
+                return 0;
+            }
+            if (i < 3) continue;
+            fill += r[0];
+            single += r[1];
+            bad += r[2];
+            counted++;
+        }
+        double fillMs = fill / 1e6 / counted, singleMs = single / 1e6 / counted / singles;
+        String line = String.format("CR-FILLBENCH chunks=%d singles=%d fillMs=%.2f singleMs=%.2f fillOverSingle=%.1f mismatches=%d", counted, singles, fillMs, singleMs, fillMs / singleMs, bad);
+        CountryRoads.LOG.info(line);
+        c.getSource().sendSuccess(() -> Component.literal(line), false);
+        return (int) bad;
     }
 
     /** `samplecheck <n>`: n columns around the position, batch sampler against the single-column one (CR-SAMPLECHECK). */

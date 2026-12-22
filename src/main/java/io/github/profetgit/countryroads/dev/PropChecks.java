@@ -48,6 +48,7 @@ final class PropChecks {
             report(src, "CR-PROPS FAIL no road network in this level");
             return 0;
         }
+        report(src, "CR-PROPSRC " + Props.sources());
         BlockPos at = BlockPos.containing(src.getPosition());
         Set<Edge> edges = new LinkedHashSet<>();
         for (int rx = (at.getX() - radius) >> 9; rx <= (at.getX() + radius) >> 9; rx++)
@@ -118,6 +119,7 @@ final class PropChecks {
 
     private static void check(CommandSourceStack src, ServerLevel level, EdgePlan.Decor d, int[] planned, int[] placed, int[] cushions, int[] loot, List<Object[]> pendingBenches) {
         Props.Prop pr = Props.byName(d.front1());
+        if (pr == null) return;
         planned[pr.id]++;
         ChunkAccess chunk = level.getChunkSource().getChunk(d.x() >> 4, d.z() >> 4, ChunkStatus.FULL, true);
         Rotation rot = Props.rotation(d.toRoad());
@@ -151,7 +153,10 @@ final class PropChecks {
             return;
         }
         placed[pr.id]++;
-        report(src, "CR-PROP " + pr.name + " " + where + " placed");
+        int gold = 0;
+        for (Props.Cell c : marks)
+            if (chunk.getBlockState(pos.set(d.x() + Props.rx(rot, c.x(), c.z()), bestFloor + c.y(), d.z() + Props.rz(rot, c.x(), c.z()))).is(Blocks.GOLD_BLOCK)) gold++;
+        report(src, "CR-PROP " + pr.name + " " + where + " placed gold=" + gold);
         for (Props.Loot l : pr.loot) {
             loot[1]++;
             // a buried container follows its own column's ground, which may sit a step or two below the floor

@@ -60,6 +60,7 @@ public final class CountryRoads {
         current = server;
         io.github.profetgit.countryroads.plan.RoadGate.serverStarting(server);
         Config.worldStarting(server);
+        io.github.profetgit.countryroads.paint.Props.reload(server.getResourceManager());
     }
 
     /** End of every server tick, after the levels ticked. */
@@ -68,7 +69,7 @@ public final class CountryRoads {
         DevCommands.tick();
         io.github.profetgit.countryroads.plan.RoadGate.tickEnd();
         Retrofit.sweep(server);
-        Retrofit.tick();
+        Retrofit.tick(server);
         Prefetch.tick(server);
         io.github.profetgit.countryroads.compat.McaNames.tick(server);
     }
@@ -92,10 +93,12 @@ public final class CountryRoads {
         Retrofit.reset();
         io.github.profetgit.countryroads.compat.McaNames.stopped();
         Config.worldStopped();
+        io.github.profetgit.countryroads.paint.Props.reset();
     }
 
     /** After /reload replaced the data packs. */
     public static void dataReloaded(MinecraftServer server) {
         HousePaths.reloaded();
+        io.github.profetgit.countryroads.paint.Props.reload(server.getResourceManager());
     }
 }

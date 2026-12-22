@@ -22,6 +22,15 @@ public final class GenCompat {
         Holder<Biome> at(int quartX, int quartY, int quartZ);
     }
 
+    /** The world's "generate structures" setting. */
+    public static boolean structuresOn(ServerLevel level) {
+        //? if >=26.3 {
+        return level.getServer().getWorldGenSettings().options().generateStructures();
+        //?} else {
+        /*return level.getServer().getWorldData().worldGenOptions().generateStructures();
+        *///?}
+    }
+
     public static StructureTemplateManager templates(ServerLevel level) {
         //? if >=26.3 {
         return level.getStructureTemplateManager();

@@ -82,6 +82,7 @@ final class ColumnSnapshot {
     static void forgetKinds() {
         KINDS.clear();
         Rocks.MAP.clear();
+        Retrofit.forgetTerrainSlabs();
     }
 
     private static int kind(BlockState s) {
@@ -192,6 +193,11 @@ final class ColumnSnapshot {
                 int k = kind(c.getBlockState(p.set(x, top, z)));
                 if ((k & STAKE) != 0) {
                     // a waypoint (or another door) stands here: the ground is the block under it
+                    top--;
+                    k = kind(c.getBlockState(p.set(x, top, z)));
+                }
+                if (Retrofit.slabCover(c.getBlockState(p.set(x, top, z)), c.getBlockState(p.set(x, top - 1, z)))) {
+                    // a terrain slab on natural ground: the ground is the block under it
                     top--;
                     k = kind(c.getBlockState(p.set(x, top, z)));
                 }

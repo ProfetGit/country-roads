@@ -98,7 +98,7 @@
   "to": "c.$1",
   "when": "<26.1",
   "groups": "1",
-  "files": "^(VillageOracle|RoadChecks|StructureOracle)\\.java$"
+  "files": "^(VillageOracle|RoadChecks|StructureOracle|OldChunks)\\.java$"
  },
  {
   "from": "getMinY",
@@ -509,7 +509,7 @@
   "to": "($1 != null)",
   "when": ">=26.4",
   "groups": "true",
-  "files": "^(Camps|StructCheck|DevCommands|RoadChecks)\\.java$"
+  "files": "^(Camps|StructCheck|DevCommands|RoadChecks|Retrofit)\\.java$"
  },
  {
   "from": "getBaseHeight",

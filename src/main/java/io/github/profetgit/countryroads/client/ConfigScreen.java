@@ -56,6 +56,7 @@ public final class ConfigScreen extends OptionsSubScreen {
         list.addHeader(Component.translatable("countryroads.config.header.new_worlds"));
         small(
             bool("streets", g.villageStreets, v -> g.villageStreets = v),
+            bool("bridges", g.bridges, v -> g.bridges = v),
             bool("signposts", g.signposts, v -> g.signposts = v),
             bool("camps", g.waysideCamps, v -> g.waysideCamps = v),
             percent("props", 25, 12, g.roadsideProps, v -> g.roadsideProps = v),

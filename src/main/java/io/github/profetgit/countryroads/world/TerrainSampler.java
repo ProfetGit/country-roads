@@ -45,6 +45,13 @@ public final class TerrainSampler {
     private volatile io.github.profetgit.countryroads.compat.TerrainCompat compat;
     private volatile boolean compatChecked;
     private volatile long singleNanos = Long.MAX_VALUE;
+    private static final java.util.concurrent.atomic.LongAdder singleSum = new java.util.concurrent.atomic.LongAdder(), singleCount = new java.util.concurrent.atomic.LongAdder();
+
+    /** Columns sampled one by one cost over 2 ms on average (vanilla terrain: 0.4 to 0.9): planning is slow in this world. */
+    public static boolean slowTerrain() {
+        long n = singleCount.sum();
+        return n >= 100 && singleSum.sum() / n > 2_000_000L;
+    }
     private final AtomicInteger slowFills = new AtomicInteger();
 
     private static final java.util.Map<ServerLevel, TerrainSampler> SHARED = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
@@ -76,6 +83,8 @@ public final class TerrainSampler {
     /** The server stopped: the next world gets its own samplers. */
     public static void forgetAll() {
         SHARED.clear();
+        singleSum.reset();
+        singleCount.reset();
     }
 
     private volatile boolean closed;
@@ -91,7 +100,13 @@ public final class TerrainSampler {
         synchronized (SHARED) {
             all = new java.util.ArrayList<>(SHARED.values());
         }
-        for (TerrainSampler t : all) if (t.store != null) t.store.flush();
+        for (TerrainSampler t : all) {
+            if (t.store != null) t.store.flush();
+            //? if <1.21.2 || >=26.4 {
+            /*t.engines.clear();
+            t.surfaceTiles.clear();
+            *///?}
+        }
     }
 
     public ColumnStore store() {
@@ -165,6 +180,7 @@ public final class TerrainSampler {
                     long key = ((long) xs[k] << 32) ^ (zs[k] & 0xffffffffL);
                     if (cache.containsKey(key) || pending.containsKey(key)) continue;
                     try {
+                        PREFETCHED.increment();
                         sampleSparse(xs[k], zs[k]);
                     } catch (RuntimeException e) {
                         return;
@@ -185,7 +201,9 @@ public final class TerrainSampler {
             cache.put(key, s);
             return s;
         }
-        if (!sparse && !batchFailed && DELAY_NANOS == 0 && compat() == null && BatchColumns.supports(generator) && chunkWanted(x >> 4, z >> 4)) {
+        if (sparse) SPARSE_MISSES.increment();
+        boolean wanted = !sparse && chunkWanted(x >> 4, z >> 4);
+        if (wanted && !batchFailed && DELAY_NANOS == 0 && compat() == null && BatchColumns.supports(generator)) {
             fillChunk(x >> 4, z >> 4);
             s = cache.get(key);
             if (s != null) return s;
@@ -232,10 +250,38 @@ public final class TerrainSampler {
         return computeColumn(x, z);
     }
 
-    /** One chunk's batch costs about three single columns: the first misses of a chunk stay single, a chunk that keeps being asked for gets batched. */
+    /** A chunk's batch costs several single columns: the first misses of a chunk stay single, a chunk that keeps being asked for gets batched. */
     private boolean chunkWanted(int chunkX, int chunkZ) {
         if (misses.size() > MAX_CACHE / 16) misses.clear();
-        return misses.computeIfAbsent(((long) chunkX << 32) ^ (chunkZ & 0xffffffffL), k -> new AtomicInteger()).incrementAndGet() > BatchColumns.SINGLES;
+        int n = misses.computeIfAbsent(((long) chunkX << 32) ^ (chunkZ & 0xffffffffL), k -> new AtomicInteger()).incrementAndGet();
+        DENSE_MISSES.increment();
+        MISS_HIST.incrementAndGet(Math.min(n, MISS_HIST.length() - 1));
+        if (n > 1) MISS_HIST.decrementAndGet(Math.min(n - 1, MISS_HIST.length() - 1));
+        return n > (engineOn() ? ENGINE_SINGLES : BatchColumns.SINGLES);
+    }
+
+    /** Dev counters: dense and sparse column misses, and how many chunks ended at each number of dense misses (last bucket = that many or more). */
+    public static final java.util.concurrent.atomic.LongAdder DENSE_MISSES = new java.util.concurrent.atomic.LongAdder(),
+        SPARSE_MISSES = new java.util.concurrent.atomic.LongAdder(), BATCH_FILLS = new java.util.concurrent.atomic.LongAdder();
+    public static final java.util.concurrent.atomic.LongAdder PREFETCHED = new java.util.concurrent.atomic.LongAdder();
+    public static final java.util.concurrent.atomic.AtomicLongArray MISS_HIST = new java.util.concurrent.atomic.AtomicLongArray(40);
+
+    /** Dev: one chunk batched against single columns of the same chunk; {fill ns, single columns ns, mismatches}. */
+    public long[] benchChunk(int chunkX, int chunkZ, int singles) {
+        int minX = chunkX << 4, minZ = chunkZ << 4;
+        int[] ground = new int[256], water = new int[256];
+        long t0 = System.nanoTime();
+        boolean ok = engineChunk(minX, minZ, ground, water) || BatchColumns.fill(generator, level, randomState, minX, minZ, ground, water);
+        long fill = System.nanoTime() - t0;
+        if (!ok) return new long[] {-1, 0, 0};
+        long t1 = System.nanoTime();
+        long bad = 0;
+        for (int k = 0; k < singles; k++) {
+            int i = (k * 37 + 5) & 255;
+            Sample c = computeColumn(minX + (i & 15), minZ + (i >> 4));
+            if (c.ground() != ground[i] || c.water() != water[i]) bad++;
+        }
+        return new long[] {fill, System.nanoTime() - t1, bad};
     }
 
     private static final long SLOW_FILL_NANOS = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(20);
@@ -253,15 +299,23 @@ public final class TerrainSampler {
             int minX = chunkX << 4, minZ = chunkZ << 4;
             int[] ground = new int[256], water = new int[256];
             long t0 = System.nanoTime();
-            if (!BatchColumns.fill(generator, level, randomState, minX, minZ, ground, water)) {
+            boolean engine = engineChunk(minX, minZ, ground, water);
+            if (!engine && !BatchColumns.fill(generator, level, randomState, minX, minZ, ground, water)) {
                 batchFailed = true;
                 return;
             }
-            long took = System.nanoTime() - t0, single = singleNanos;
-            // a chunk costs a few single columns, unless a terrain mod does work per NoiseChunk (tiles, erosion): then
-            // stop batching. Three in a row, so a garbage collection or a busy machine does not switch it off
-            if (single != Long.MAX_VALUE && took > SLOW_FILL_NANOS && took > 40 * single) {
-                if (slowFills.incrementAndGet() >= 3 && !batchFailed) {
+            BATCH_FILLS.increment();
+            long took = System.nanoTime() - t0, single = singleCost();
+            // a chunk costs a few single columns, unless a terrain mod does work per NoiseChunk or wide volume (tiles,
+            // erosion): then stop batching. A slow one is compared with columns of the same chunk taken right after it, so
+            // a cold or busy machine does not look like such a mod; and three in a row
+            int limit = engine ? 100 : 40;
+            if ((!engine || BatchColumns.VOLUMES) && single != Long.MAX_VALUE && took > SLOW_FILL_NANOS && took > limit * single) {
+                long t1 = System.nanoTime();
+                for (int k = 0; k < 4; k++) computeNow(minX + k * 4 + 1, minZ + 14 - k * 4);
+                single = Math.max(single, (System.nanoTime() - t1) / 4);
+                if (took <= limit * single) slowFills.set(0);
+                else if (slowFills.incrementAndGet() >= 3 && !batchFailed) {
                     batchFailed = true;
                     io.github.profetgit.countryroads.CountryRoads.LOG.info("Sampling terrain one column at a time: a whole chunk takes {} ms in this world, a column {} us",
                         took / 1_000_000, single / 1000);
@@ -325,12 +379,15 @@ public final class TerrainSampler {
             Holder<Biome> b = biome(x, Math.max(c.ground(), c.water()), z);
             return new Sample(c.ground(), c.water(), b.is(BiomeTags.IS_OCEAN) || b.is(BiomeTags.IS_DEEP_OCEAN), b.is(BiomeTags.IS_RIVER));
         }
-        if (!batchFailed && BatchColumns.supports(generator)) {
+        if (engineOn() || !batchFailed && BatchColumns.supports(generator)) {
             int[] gw = new int[2];
             try {
                 long t0 = System.nanoTime();
-                if (BatchColumns.column(generator, level, randomState, x, z, gw)) {
-                    singleNanos = Math.min(singleNanos, System.nanoTime() - t0);
+                if (engineColumn(x, z, gw) || !batchFailed && BatchColumns.column(generator, level, randomState, x, z, gw)) {
+                    long dt = System.nanoTime() - t0;
+                    singleNanos = Math.min(singleNanos, dt);
+                    singleSum.add(dt);
+                    singleCount.increment();
                     biome(COLD, 64, COLD);
                     Holder<Biome> b = biome(x, Math.max(gw[0], gw[1]), z);
                     return new Sample(gw[0], gw[1], b.is(BiomeTags.IS_OCEAN) || b.is(BiomeTags.IS_DEEP_OCEAN), b.is(BiomeTags.IS_RIVER));
@@ -339,7 +396,120 @@ public final class TerrainSampler {
                 batchFailed = true;
             }
         }
-        return computeColumn(x, z);
+        //? if >=26.3 {
+        long t0 = System.nanoTime();
+        Sample s = computeColumn(x, z);
+        singleSum.add(System.nanoTime() - t0);
+        singleCount.increment();
+        return s;
+        //?} else {
+        /*return computeColumn(x, z);
+        *///?}
+    }
+
+    /** Dev: false = columns the way getBaseColumn builds them (-Dcountryroads.engine=false). */
+    public static volatile boolean ENGINE = !"false".equals(System.getProperty("countryroads.engine"));
+
+    //? if <1.21.2 || >=26.4 {
+    /*private final java.util.concurrent.ConcurrentLinkedDeque<ColumnEngine> engines = new java.util.concurrent.ConcurrentLinkedDeque<>();
+    private final AtomicInteger engineUses = new AtomicInteger();
+    // an answer differed from Minecraft's own (a terrain mod the engine does not fit): Minecraft's code from then on
+    private volatile boolean engineOff;
+    private final ConcurrentHashMap<Long, float[]> surfaceTiles = new ConcurrentHashMap<>();
+
+    private ColumnEngine borrow() {
+        if (engineOff || !ENGINE) return null;
+        ColumnEngine e = engines.pollFirst();
+        //? if >=26.4 {
+        /^if (e == null) e = BatchColumns.engine(generator, level, randomState, surfaceTiles);
+        ^///?} else {
+        if (e == null) e = BatchColumns.engine(generator, level, randomState);
+        //?}
+        if (e == null) engineOff = true;
+        return e;
+    }
+
+    // the first columns and one in 512 later are also computed Minecraft's way
+    private boolean engineAgrees(int x, int z, int ground, int water) {
+        int[] want = new int[2];
+        if (!BatchColumns.column(generator, level, randomState, x, z, want)) {
+            Sample s = computeColumn(x, z);
+            want[0] = s.ground();
+            want[1] = s.water();
+        }
+        if (want[0] == ground && want[1] == water) return true;
+        engineOff = true;
+        engines.clear();
+        io.github.profetgit.countryroads.CountryRoads.LOG.info("Terrain heights are read the slow way in this world: {},{} is {}/{}, not {}/{}", x, z, want[0], want[1], ground, water);
+        return false;
+    }
+
+    private void engineFailed(RuntimeException e) {
+        engineOff = true;
+        engines.clear();
+        io.github.profetgit.countryroads.CountryRoads.LOG.info("Terrain heights are read the slow way in this world: {}", e.toString());
+    }
+    *///?}
+
+    /** Single-column misses in a chunk before the engine fills it: a whole chunk costs it about 17 to 25 single columns. */
+    private static final int ENGINE_SINGLES = Integer.getInteger("countryroads.batchAfter", 16);
+
+    private boolean engineOn() {
+        //? if <1.21.2 || >=26.4 {
+        /*return ENGINE && !engineOff;
+        *///?} else {
+        return false;
+        //?}
+    }
+
+    private boolean engineColumn(int x, int z, int[] out) {
+        //? if <1.21.2 || >=26.4 {
+        /*ColumnEngine e = null;
+        try {
+            e = borrow();
+            if (e == null) return false;
+            e.column(x, z, out);
+        } catch (RuntimeException failed) {
+            engineFailed(failed);
+            return false;
+        }
+        engines.addFirst(e);
+        int n = engineUses.incrementAndGet();
+        return n > 12 && (n & 511) != 0 || engineAgrees(x, z, out[0], out[1]);
+        *///?} else {
+        return false;
+        //?}
+    }
+
+    private boolean engineChunk(int minX, int minZ, int[] ground, int[] water) {
+        //? if <1.21.2 || >=26.4 {
+        /*ColumnEngine e = null;
+        try {
+            e = borrow();
+            if (e == null) return false;
+            e.chunk(minX, minZ, ground, water);
+        } catch (RuntimeException failed) {
+            engineFailed(failed);
+            return false;
+        }
+        engines.addFirst(e);
+        int n = engineUses.incrementAndGet();
+        if (n > 12 && (n & 63) != 0) return true;
+        int i = n * 37 + 5 & 255;
+        return engineAgrees(minX + (i & 15), minZ + (i >> 4), ground[i], water[i]);
+        *///?} else {
+        return false;
+        //?}
+    }
+
+    /** What a single column costs here, to tell a slow batch from a slow world. 26.3: the mean of the columns computed one by one (the fastest one is far below it under load). */
+    private long singleCost() {
+        //? if >=26.3 {
+        long n = singleCount.sum();
+        return n < 8 ? Long.MAX_VALUE : singleSum.sum() / n;
+        //?} else {
+        /*return singleNanos;
+        *///?}
     }
 
     private Sample computeColumn(int x, int z) {
