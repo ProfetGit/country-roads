@@ -156,6 +156,7 @@ public final class RoadPainter {
                 }
             FieldPainter.paint(canvas, m, p.fieldCols, p.propCols);
             for (EdgePlan.Decor d : m.decor) p.decor(d, m);
+            if (PaintRules.RAILWAYS && io.github.profetgit.countryroads.Config.world().signposts) p.crossingSigns(m);
         } finally {
             GenContext.bypass(false);
         }
@@ -214,6 +215,73 @@ public final class RoadPainter {
                 }
             if (!changed) break;
         }
+    }
+
+    /** Tracks closer together along the road than this are one crossing. */
+    private static final float RAIL_GAP = 8;
+
+    private boolean railAt(int x, int z, int top) {
+        for (int y = top - 2; y <= top + 3; y++) if (get(x, y, z).is(net.minecraft.tags.BlockTags.RAILS)) return true;
+        return false;
+    }
+
+    /**
+     * A railway mod's track over the road (kept by PaintRules.keepsRail) gets a signpost on either side, on the right
+     * for whoever comes toward the track. Only the chunk with the track under the road's middle places them, and only
+     * where it has room itself.
+     */
+    private void crossingSigns(ChunkMask m) {
+        java.util.Map<EdgePlan, java.util.TreeSet<Float>> at = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < 256; i++) {
+            if (!(m.in[i] >= 0) || m.plan[i] == null || m.kind[i] != EdgePlan.GROUND || m.hw[i] - m.in[i] > 0.75f) continue;
+            if (railAt((m.cx << 4) + (i & 15), (m.cz << 4) + (i >> 4), (int) Math.floor(m.surface(i)))) at.computeIfAbsent(m.plan[i], k -> new java.util.TreeSet<>()).add(m.s[i]);
+        }
+        for (var en : at.entrySet()) {
+            float s0 = en.getValue().first(), s1 = s0;
+            for (float s : en.getValue()) {
+                if (s - s1 > RAIL_GAP) {
+                    crossingSign(m, en.getKey(), s0, -1);
+                    crossingSign(m, en.getKey(), s1, 1);
+                    s0 = s;
+                }
+                s1 = s;
+            }
+            crossingSign(m, en.getKey(), s0, -1);
+            crossingSign(m, en.getKey(), s1, 1);
+        }
+    }
+
+    /** One signpost 2 to 6 blocks from the track at sample s, before it (way -1) or past it (way 1). */
+    private void crossingSign(ChunkMask m, EdgePlan plan, float s, int way) {
+        double best = Double.MAX_VALUE;
+        int at = -1;
+        for (int i = 0; i < 256; i++) {
+            float off = -m.in[i], away = (m.s[i] - s) * way;
+            if (m.plan[i] != plan || m.kind[i] != EdgePlan.GROUND || !(off >= 0.3f && off <= 1.7f) || away < 2 || away > 6) continue;
+            int x = (m.cx << 4) + (i & 15), z = (m.cz << 4) + (i >> 4), top = (int) Math.floor(m.surface(i));
+            Direction toRoad = Direction.getApproximateNearest(-m.ox[i], 0, -m.oz[i]);
+            int ax = x + toRoad.getStepX(), az = z + toRoad.getStepZ(), g = groundAt(x, z, top);
+            if (!inChunk(ax, az) || Math.abs(g - top) > 1 || !PaintRules.terrain(get(x, g, z)) || woody(x, g + 1, g + 5, z) || railAt(x, z, top) || railAt(ax, az, top)) continue;
+            boolean free = true;
+            for (int y = g + 1; y <= g + 4 && free; y++) {
+                BlockState post = get(x, y, z), arm = get(ax, y, az);
+                free = (post.isAir() || post.canBeReplaced()) && post.getFluidState().isEmpty() && (y < g + 3 || arm.isAir() || arm.canBeReplaced());
+            }
+            if (!free) continue;
+            // not beside a signpost or lamp the road already has here: rather across the road from it
+            boolean crowded = false;
+            for (EdgePlan.Decor o : m.decor) crowded |= o.type() != EdgePlan.PROP && Math.max(Math.abs(o.x() - x), Math.abs(o.z() - z)) <= 3;
+            double score = Math.abs(away - 3) + Math.abs(off - 0.8) + (m.side[i] == -way ? 0 : 10) + (crowded ? 20 : 0);
+            if (score < best) {
+                best = score;
+                at = i;
+            }
+        }
+        if (at < 0) return;
+        int x = (m.cx << 4) + (at & 15), z = (m.cz << 4) + (at >> 4), top = (int) Math.floor(m.surface(at)), g = groundAt(x, z, top);
+        Direction toRoad = Direction.getApproximateNearest(-m.ox[at], 0, -m.oz[at]), along = Direction.getApproximateNearest(m.tx[at], 0, m.tz[at]);
+        gallows(new EdgePlan.Decor(x, z, m.y[at], EdgePlan.SIGN, toRoad, along, "Railway\ncrossing", "Look both\nways", "Railway\ncrossing"), m, at, x, z, g, top);
+        io.github.profetgit.countryroads.CountryRoads.LOG.info("CR-RAILSIGN {} {} {}", x, g + 1, z);
     }
 
     private void decor(EdgePlan.Decor d, ChunkMask m) {
@@ -705,8 +773,8 @@ public final class RoadPainter {
                 BlockState natural = get(x, ground, z);
                 fillBelow(x, z, ground, top);
                 Palette.Surface pal = pal(x, top, z);
-                // road-design spike (2026-11-18): LANE below is byte-identical to the old unstyled code path
-                RoadStyle style = RoadStyle.FORCED;
+                RoadStyle style = m.plan[i] == null ? RoadStyle.LANE : m.plan[i].styleAt(m.s[i], h);
+                if (!style.fits(pal)) style = RoadStyle.LANE;
                 float hwHere = m.hw[i], dist = hwHere - in;
                 // overhangs over caves: the surface gets a solid block under it (gravel and sand would fall)
                 if (!PaintRules.solid(get(x, top - 1, z))) set(x, top - 1, z, Blocks.DIRT.defaultBlockState());

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-beta.25 — 2026-12-22
+
+- Runs on Minecraft 26.4.1 (Fabric, NeoForge and Forge): the 26.4 files are for both.
+- Roads differ from one another in new worlds: besides the plain lane there are cart tracks, gravel roads, narrow footpaths between near villages, old paved roads and mud-brick roads. New setting "Road variety" (on by default). Existing worlds keep their plain lanes.
+- New setting "Road reach" for new worlds: how far apart two villages may lie and still get a road, from 400 to 2000 blocks (2000 by default, as before).
+- Village Railways: where a road crosses a track, a "Railway crossing" signpost stands on each side.
+- Via Romana: all the blocks our roads are made of, gravel, bridge planks and stone included, count as a path for its travel network.
+
 ## 1.0.0-beta.24 — 2026-12-22
 
 - Much lighter on the processor, above all on Minecraft 1.21.1 and 1.20.1. On a 1.21.1 test server, making new land took about 2.5 times the game's own processor work with beta.22 and takes about 1.1 times now. A 1.20.1 test server needs less than half the processor work it did. The gain is smaller on 26.4 and together with C2ME.

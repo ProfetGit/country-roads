@@ -68,6 +68,14 @@ public final class EdgePlan {
     public String nameA = "", nameB = "";
     /** Samples at the start (a) and end (b) that run inside the village, from its street (the dock) out to open ground. */
     public int connA, connB;
+    /** The road's surface design, and the samples past a connector over which it takes over from the plain lane. */
+    public io.github.profetgit.countryroads.paint.RoadStyle style = io.github.profetgit.countryroads.paint.RoadStyle.LANE;
+
+    /** The design at sample s: the plain lane inside a village, mixed column by column (h: the column's hash) into the road's own just past it. */
+    public io.github.profetgit.countryroads.paint.RoadStyle styleAt(float s, long h) {
+        float d = Math.min(s - connA, x.length - 1 - connB - s);
+        return d < Planner.STYLE_EASE * (((h >>> 34) & 1023) / 1024f) ? io.github.profetgit.countryroads.paint.RoadStyle.LANE : style;
+    }
 
     public static final byte SIGN = 0, LAMP = 1, ORCHARD = 2, PROP = 3;
     /** Earthworks per sample: the largest cut or fill (blocks) within 6 samples; 99 on bridges, boardwalks, tunnels. */

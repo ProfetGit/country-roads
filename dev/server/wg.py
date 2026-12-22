@@ -32,6 +32,7 @@ MC = "26.3"
 def mod_jar(loader: str = "fabric", mc: str = MC) -> Path:
     """The build's jar for a loader (Quilt runs the Fabric jar)."""
     target = "fabric" if loader == "quilt" else loader
+    mc = {"26.4.1": "26.4"}.get(mc, mc)  # one jar for both
     version = re.search(r"^mod\.version=(.+)$", (ROOT / "gradle.properties").read_text(), re.M).group(1).strip()
     jar = ROOT / f"versions/{mc}-{target}/build/libs" / f"countryroads-{version}+{mc}-{target}.jar"
     if not jar.is_file():

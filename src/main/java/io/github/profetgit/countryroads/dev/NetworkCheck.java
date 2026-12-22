@@ -192,7 +192,7 @@ final class NetworkCheck {
                     for (List<Village> o : comps) {
                         if (o == c) continue;
                         for (Village u : o)
-                            if (!reachable && Math.hypot(v.pos().getX() - u.pos().getX(), v.pos().getZ() - u.pos().getZ()) <= RoadNetwork.MAX_EDGE)
+                            if (!reachable && Math.hypot(v.pos().getX() - u.pos().getX(), v.pos().getZ() - u.pos().getZ()) <= n.maxEdge)
                                 reachable = joined(v, u, Planner.ELLIPSE, land, w, h, gx0, gz0);
                     }
                 Set<Village> others = new java.util.HashSet<>();
@@ -205,7 +205,7 @@ final class NetworkCheck {
                     List<Village[]> pairs = new ArrayList<>();
                     for (Village v : c)
                         for (List<Village> o : comps)
-                            if (o != c) for (Village u : o) if (Math.hypot(v.pos().getX() - u.pos().getX(), v.pos().getZ() - u.pos().getZ()) <= RoadNetwork.MAX_EDGE) pairs.add(new Village[]{v, u});
+                            if (o != c) for (Village u : o) if (Math.hypot(v.pos().getX() - u.pos().getX(), v.pos().getZ() - u.pos().getZ()) <= n.maxEdge) pairs.add(new Village[]{v, u});
                     pairs.sort(java.util.Comparator.comparingDouble(q -> Edge.of(q[0], q[1]).length()));
                     for (Village[] q : pairs) {
                         if (shown >= 4 || !joined(q[0], q[1], Planner.ELLIPSE, land, w, h, gx0, gz0)) continue;

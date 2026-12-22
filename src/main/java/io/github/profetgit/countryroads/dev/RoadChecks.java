@@ -758,7 +758,7 @@ final class RoadChecks {
                             + " s0=" + (int) p.x[0] + "," + (int) p.z[0] + " kind0=" + p.kind[0] + " kindN=" + p.kind[p.length() - 1]);
                     }
                 }
-                String line = "CR-ROAD " + e.a().pos().toShortString() + " -> " + e.b().pos().toShortString() + " straight=" + (int) e.length()
+                String line = "CR-ROAD " + (p == null ? "" : p.style + " ") + e.a().pos().toShortString() + " -> " + e.b().pos().toShortString() + " straight=" + (int) e.length()
                     + (p == null ? " NONE" : " length=" + p.length() + " ms=" + p.routeNanos / 1_000_000 + " s0=" + (int) p.x[0] + "," + (int) p.z[0]
                     + (p.length() > 17 ? " s17=" + (int) p.x[17] + "," + (int) p.z[17] : "")) + " trunks=" + n.trunkDeps(e).size();
                 CountryRoads.LOG.info(line);

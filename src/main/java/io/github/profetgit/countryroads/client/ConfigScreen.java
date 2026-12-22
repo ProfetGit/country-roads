@@ -57,6 +57,8 @@ public final class ConfigScreen extends OptionsSubScreen {
         small(
             bool("streets", g.villageStreets, v -> g.villageStreets = v),
             bool("bridges", g.bridges, v -> g.bridges = v),
+            bool("variety", g.roadVariety, v -> g.roadVariety = v),
+            reach("reach", g.roadReach, v -> g.roadReach = v),
             bool("signposts", g.signposts, v -> g.signposts = v),
             bool("camps", g.waysideCamps, v -> g.waysideCamps = v),
             percent("props", 25, 12, g.roadsideProps, v -> g.roadsideProps = v),
@@ -73,6 +75,14 @@ public final class ConfigScreen extends OptionsSubScreen {
         return new OptionInstance<>(name, OptionInstance.cachedConstantTooltip(Component.translatable(name + ".tip")),
             (caption, v) -> v == 0 ? Component.translatable(name + ".auto", Component.translatable(name)) : Component.translatable(name + ".n", Component.translatable(name), v),
             new OptionInstance.IntRange(0, 8), Math.clamp(value, 0, 8), set::accept);
+    }
+
+    /** Blocks, in steps of 100. */
+    private static OptionInstance<Integer> reach(String key, int value, java.util.function.IntConsumer set) {
+        String name = "countryroads.config." + key;
+        return new OptionInstance<>(name, OptionInstance.cachedConstantTooltip(Component.translatable(name + ".tip")),
+            (caption, v) -> Component.translatable(name + ".n", Component.translatable(name), v * 100), new OptionInstance.IntRange(Config.REACH_MIN / 100, Config.REACH_MAX / 100),
+            Math.clamp(Math.round(value / 100f), Config.REACH_MIN / 100, Config.REACH_MAX / 100), v -> set.accept(v * 100));
     }
 
     /** A slider from 0 to steps x step percent. */

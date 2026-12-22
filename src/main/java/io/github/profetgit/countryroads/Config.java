@@ -17,12 +17,18 @@ public final class Config {
     /** The road generation revision new worlds get (see {@link Gen#revision}). */
     public static final int REVISION = 7;
 
+    public static final int REACH_MIN = 400, REACH_MAX = 2000;
+
     /** World generation (fixed per world). */
     public static final class Gen {
         /** Village streets repainted in the road look. Off: vanilla streets, roads still dock onto them. */
         public boolean villageStreets = true;
         /** Roads cross water on bridges and boardwalks. Off: roads go round water, and villages with only water between them get no road. */
         public boolean bridges = true;
+        /** The farthest two villages may lie apart (blocks, straight line) and still get a road between them (400 to 2000). A world made before the setting has 2000, what it always was. */
+        public int roadReach = REACH_MAX;
+        /** Roads differ: besides the plain lane there are cart tracks, gravel roads, footpaths, old paved roads and mud-brick roads. A world made before the setting keeps the plain lane. */
+        public boolean roadVariety = true;
         /** Signposts at junctions and village ends, lamp posts near villages. */
         public boolean signposts = true;
         /** Abandoned camps beside some long roads. */
@@ -42,10 +48,12 @@ public final class Config {
          */
         public int revision = REVISION;
 
-        /** Revision of a world file that has no "revision" field: made before the field existed. */
+        /** Revision of a world file that has no "revision" field: made before the field existed; the same for roadVariety (off). */
         static Gen read(String json) {
             Gen g = GSON.fromJson(json, Gen.class);
-            if (g != null && !com.google.gson.JsonParser.parseString(json).getAsJsonObject().has("revision")) g.revision = 0;
+            var fields = com.google.gson.JsonParser.parseString(json).getAsJsonObject();
+            if (g != null && !fields.has("revision")) g.revision = 0;
+            if (g != null && !fields.has("roadVariety")) g.roadVariety = false;
             return g;
         }
 
@@ -54,6 +62,7 @@ public final class Config {
         }
 
         void clamp() {
+            roadReach = Math.clamp(roadReach, REACH_MIN, REACH_MAX);
             roadsideProps = Math.clamp(roadsideProps, 0, 300);
             wheatFields = Math.clamp(wheatFields, 0, 300);
         }

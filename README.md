@@ -14,6 +14,7 @@
 ![Features](https://raw.githubusercontent.com/ProfetGit/country-roads/main/docs/desc/title-features.webp)
 
 - **Roads between villages.** They follow the land: valleys first, hillside cuts instead of sheer walls, tunnels through rock when that is shorter, stone arch and timber bridges, boardwalks over shallow water. The look follows the biome.
+- **No two roads alike.** Besides the plain lane there are cart tracks, gravel roads, footpaths between near villages, old paved roads and mud-brick roads (new worlds).
 - **A look worth the walk.** Gallows signposts with the destination and the distance, lamp posts near villages, dry-stone walls and split-rail fences, wildflower verges, cairn milestones, lost carts, shrines, benches, hay carts, wheat fields in plains and the odd wayside camp.
 - **Village streets that match.** The streets of vanilla villages get the road look, and every road joins the street at its edge.
 - **Faster on the road.** You walk 20% faster on a road, mounts 30%. Monsters do not spawn on it, and roads are drawn on maps.
@@ -28,15 +29,15 @@ For 20 minutes you can take the path up again (left-click the door with the stak
 
 ![Settings](https://raw.githubusercontent.com/ProfetGit/country-roads/main/docs/desc/title-settings.webp)
 
-Open them in Mod Menu on Fabric and Quilt, or from the Mods list on NeoForge and Forge: walking and riding speed on roads, no monsters on roads, roads on maps, house paths and roads in old chunks, and for new worlds village streets, bridges (off: roads stop at the shore of a river or lake so ships can pass), signposts and lamps, wayside camps, roadside finds and wheat fields. Gameplay settings apply at once. The world generation settings are copied into each world the first time it loads and stay fixed there.
+Open them in Mod Menu on Fabric and Quilt, or from the Mods list on NeoForge and Forge: walking and riding speed on roads, no monsters on roads, roads on maps, house paths and roads in old chunks, and for new worlds road variety, road reach (how far apart two villages may lie and still get a road, 400 to 2000 blocks), village streets, bridges (off: roads stop at the shore of a river or lake so ships can pass), signposts and lamps, wayside camps, roadside finds and wheat fields. Gameplay settings apply at once. The world generation settings are copied into each world the first time it loads and stay fixed there.
 
 ![Compatibility](https://raw.githubusercontent.com/ProfetGit/country-roads/main/docs/desc/title-compatibility.webp)
 
-Works with Terralith, Tectonic, Biomes O' Plenty, Geophilic, Dungeons and Taverns, Towns and Towers, Repurposed Structures, Streams Reflowing, UltraTerraForged, Cobblemon Additions, Cobbletowns, Integrated Villages and MCA Reborn: modded villages get roads too, modded village streets are left as they are, and roads cross Streams Reflowing's streams on their own timber bridges without damming them. With MCA Reborn, a village it sets up where the signposts already name one takes the signposts' name (new worlds). On Fabric and Quilt it requires Fabric API; Mod Menu is optional there, for the settings screen.
+Works with Terralith, Tectonic, Biomes O' Plenty, Geophilic, Dungeons and Taverns, Towns and Towers, Repurposed Structures, Streams Reflowing, UltraTerraForged, Cobblemon Additions, Cobbletowns, Integrated Villages and MCA Reborn: modded villages get roads too, modded village streets are left as they are, and roads cross Streams Reflowing's streams on their own timber bridges without damming them. Where a road crosses a Village Railways track, a crossing sign stands on each side. With MCA Reborn, a village it sets up where the signposts already name one takes the signposts' name (new worlds). On Fabric and Quilt it requires Fabric API; Mod Menu is optional there, for the settings screen.
 
 ![Installation](https://raw.githubusercontent.com/ProfetGit/country-roads/main/docs/desc/title-installation.webp)
 
-Put the jar for your loader in your `mods` folder, for your Minecraft version (26.4, 1.21.1 or 1.20.1): the `-fabric` jar on Fabric and Quilt (with Fabric API), the `-neoforge` jar on NeoForge, the `-forge` jar on Forge. On 1.20.1 NeoForge uses the `-forge` jar; Quilt has no 26.4 loader yet. Older Minecraft versions keep their earlier files. 1.20.1 has its own terrain. The cushion benches are 26.4 only, and 1.21.1 and 1.20.1 swap some newer roadside plants for older ones. Install it on the server and on the clients.
+Put the jar for your loader in your `mods` folder, for your Minecraft version (26.4 and 26.4.1, 1.21.1 or 1.20.1): the `-fabric` jar on Fabric and Quilt (with Fabric API), the `-neoforge` jar on NeoForge, the `-forge` jar on Forge. On 1.20.1 NeoForge uses the `-forge` jar; Quilt has no 26.4 loader yet. Older Minecraft versions keep their earlier files. 1.20.1 has its own terrain. The cushion benches are 26.4 only, and 1.21.1 and 1.20.1 swap some newer roadside plants for older ones. Install it on the server and on the clients.
 
 ![Good to know](https://raw.githubusercontent.com/ProfetGit/country-roads/main/docs/desc/title-good-to-know.webp)
 

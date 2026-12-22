@@ -40,6 +40,8 @@ public final class Planner {
     public int revision = io.github.profetgit.countryroads.Config.REVISION;
     /** The world's "bridges" setting. Off: a crossing of a river or lake is open water (the road ends at one shore and goes on at the other). */
     public boolean bridges = true;
+    /** Config.Gen.roadVariety: roads differ in surface and width. */
+    public boolean variety;
     /** Bridges off: how many times dearer entering water is for the router, so roads go round when the detour is reasonable. */
     static final double WET_OFF = Double.parseDouble(System.getProperty("countryroads.wetOff", "3.5"));
     /** Blocks kept between a structure's pieces and the coarse cells the router avoids. */
@@ -602,10 +604,9 @@ public final class Planner {
             if ((i < connA || i >= n - connB) && water[i] <= ground[i] && (kind[i] == EdgePlan.TUNNEL || kind[i] == EdgePlan.BRIDGE)) kind[i] = EdgePlan.GROUND;
         long seed = e.seed();
         double p1 = (seed & 0xffff) / 65536.0 * Math.PI * 2, p2 = ((seed >> 16) & 0xffff) / 65536.0 * Math.PI * 2;
-        // road-design spike (2026-11-18): LANE reproduces today's formula exactly (hwBase 1.75, wobble 1.0), so with
-        // no -Dcountryroads.style flag output is byte-identical. Other styles ease back to the lane width inside the
-        // village connectors and STYLE_EASE samples past them, so the join with the 3-wide street bands is unchanged.
-        RoadStyle style = RoadStyle.FORCED;
+        // other designs than the lane ease back to its width inside the village connectors and STYLE_EASE samples past
+        // them, so the join with the 3-wide street bands is the same for all
+        RoadStyle style = RoadStyle.of(e, variety);
         for (int i = 0; i < n; i++) {
             double wob = 0.35 * Math.sin(i * 0.045 + p1) + 0.18 * Math.sin(i * 0.13 + p2);
             if (style == RoadStyle.LANE) { hw[i] = (float) (style.hwBase + style.wobble * wob); continue; }
@@ -630,6 +631,7 @@ public final class Planner {
         boolean[] open = bridges ? null : openCrossings(kind, y, ground, water, pin, connA, connB);
         EdgePlan plan = new EdgePlan(e, x, z, y, hw, kind, wood, System.nanoTime() - t0);
         plan.open = open;
+        plan.style = style;
         plan.shared = shared;
         plan.pinned = new boolean[n];
         for (int i = 0; i < n; i++) plan.pinned[i] = !Float.isNaN(pin[i]);

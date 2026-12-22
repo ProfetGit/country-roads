@@ -1,0 +1,33 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:dirt_path",
+    "minecraft:coarse_dirt",
+    "minecraft:rooted_dirt",
+    "minecraft:packed_mud",
+    "minecraft:podzol",
+    "minecraft:moss_block",
+    "minecraft:gravel",
+    "minecraft:cobblestone",
+    "minecraft:mossy_cobblestone",
+    "minecraft:stone",
+    "minecraft:andesite",
+    "minecraft:mud_bricks",
+    "minecraft:cobblestone_slab",
+    "minecraft:mossy_cobblestone_slab",
+    "minecraft:mud_brick_slab",
+    "minecraft:oak_planks",
+    "minecraft:spruce_planks",
+    "minecraft:dark_oak_planks",
+    "minecraft:jungle_planks",
+    "minecraft:mangrove_planks",
+    "minecraft:oak_slab",
+    "minecraft:spruce_slab",
+    "minecraft:dark_oak_slab",
+    "minecraft:jungle_slab",
+    "minecraft:mangrove_slab",
+    "minecraft:stone_bricks",
+    "minecraft:mossy_stone_bricks",
+    "minecraft:stone_brick_slab"
+  ]
+}
