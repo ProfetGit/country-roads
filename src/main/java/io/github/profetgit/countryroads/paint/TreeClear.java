@@ -4,6 +4,8 @@ import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Block;
@@ -122,17 +124,79 @@ public final class TreeClear {
 
     private static void removeWithLeaves(ServerLevel level, Set<BlockPos> logs) {
         Set<BlockPos> leaves = new HashSet<>();
+        Set<BlockPos> modded = new HashSet<>();
         for (BlockPos log : logs)
             for (BlockPos q : BlockPos.betweenClosed(log.offset(-4, -2, -4), log.offset(4, 4, 4))) {
                 BlockState s = level.getBlockState(q);
-                if (s.is(BlockTags.LEAVES) && s.hasProperty(LeavesBlock.PERSISTENT) && !s.getValue(LeavesBlock.PERSISTENT)
-                    && s.getValue(LeavesBlock.DISTANCE) <= 6) leaves.add(q.immutable());
+                if (natural(s) && vanilla(s) && s.getValue(LeavesBlock.DISTANCE) <= 6) leaves.add(q.immutable());
             }
+        for (BlockPos log : logs)
+            if (!vanilla(level.getBlockState(log))) modded.add(log);
+        leaves.addAll(crown(level, logs));
         int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
         io.github.profetgit.countryroads.world.RoadColumns.own(() -> {
             for (BlockPos q : leaves) level.setBlock(q, Blocks.AIR.defaultBlockState(), flags);
             for (BlockPos q : logs) level.setBlock(q, Blocks.AIR.defaultBlockState(), flags);
+            // another mod's wood can have parts hanging on it that are not logs (Dynamic Trees' thick trunks): let them notice
+            for (BlockPos q : modded)
+                if (level.hasChunkAt(q.offset(-1, 0, -1)) && level.hasChunkAt(q.offset(1, 0, 1)) && touchesModded(level, q)) level.updateNeighborsAt(q, Blocks.AIR);
         });
+    }
+
+    private static boolean touchesModded(ServerLevel level, BlockPos p) {
+        for (Direction d : Direction.values()) {
+            BlockState s = level.getBlockState(p.relative(d));
+            if (!s.isAir() && !vanilla(s)) return true;
+        }
+        return false;
+    }
+
+    private static boolean natural(BlockState s) {
+        return s.is(BlockTags.LEAVES) && s.hasProperty(LeavesBlock.PERSISTENT) && !s.getValue(LeavesBlock.PERSISTENT);
+    }
+
+    /** Vanilla blocks only: another mod may give the leaves' distance property its own meaning (Dynamic Trees: 7 is beside a branch). */
+    public static boolean vanilla(BlockState s) {
+        return BuiltInRegistries.BLOCK.getKey(s.getBlock()).getNamespace().equals("minecraft");
+    }
+
+    /**
+     * Another mod's natural leaves that hang on these logs: reached from them through at most 6 such leaves, and not
+     * from any log that stays.
+     */
+    private static Set<BlockPos> crown(ServerLevel level, Set<BlockPos> logs) {
+        Set<BlockPos> crown = spread(level, logs, logs, null);
+        if (crown.isEmpty()) return crown;
+        Set<BlockPos> others = new HashSet<>();
+        spread(level, crown, logs, others);
+        crown.removeAll(spread(level, others, logs, null));
+        return crown;
+    }
+
+    /** Other mods' natural leaves within 6 face steps of from; standing (if given) collects the logs met that are not felled. */
+    private static Set<BlockPos> spread(ServerLevel level, Set<BlockPos> from, Set<BlockPos> felled, Set<BlockPos> standing) {
+        Set<BlockPos> found = new HashSet<>();
+        java.util.List<BlockPos> edge = new java.util.ArrayList<>(from);
+        for (int step = 0; step < 6 && !edge.isEmpty(); step++) {
+            java.util.List<BlockPos> next = new java.util.ArrayList<>();
+            for (BlockPos p : edge)
+                for (Direction d : Direction.values()) {
+                    BlockPos q = p.relative(d);
+                    if (found.contains(q) || felled.contains(q)) continue;
+                    // never loads a chunk; a log out there may hold the leaves on this side
+                    if (!level.hasChunkAt(q)) {
+                        if (standing != null) standing.add(q);
+                        continue;
+                    }
+                    BlockState s = level.getBlockState(q);
+                    if (natural(s) && !vanilla(s)) {
+                        found.add(q);
+                        next.add(q);
+                    } else if (standing != null && wood(s)) standing.add(q);
+                }
+            edge = next;
+        }
+        return found;
     }
 
     /**
@@ -168,7 +232,7 @@ public final class TreeClear {
                         queue.enqueue(k);
                     } else if (s.is(BlockTags.LEAVES) && s.hasProperty(LeavesBlock.PERSISTENT) && !s.getValue(LeavesBlock.PERSISTENT)) {
                         // distance 7: the game itself already found no log near it (it would decay over the next minutes)
-                        if (s.hasProperty(LeavesBlock.DISTANCE) && s.getValue(LeavesBlock.DISTANCE) >= LeavesBlock.DECAY_DISTANCE) loose.add(BlockPos.asLong(x, y, z));
+                        if (vanilla(s) && s.hasProperty(LeavesBlock.DISTANCE) && s.getValue(LeavesBlock.DISTANCE) >= LeavesBlock.DECAY_DISTANCE) loose.add(BlockPos.asLong(x, y, z));
                         else leaves.add(BlockPos.asLong(x, y, z));
                     }
                 }

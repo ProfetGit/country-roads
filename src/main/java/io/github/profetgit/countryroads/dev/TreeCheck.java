@@ -177,6 +177,8 @@ final class TreeCheck {
             int x = BlockPos.getX(p), y = BlockPos.getY(p), z = BlockPos.getZ(p);
             BlockState below = get(x, y - 1, z);
             if (!(tree ? wood(below) : shroom(below)) && PaintRules.solid(below) && !below.is(BlockTags.LEAVES)) supported = true;
+            // Dynamic Trees' trees on water stand on its root block, which is not solid
+            else if (tree && net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(below.getBlock()).getPath().startsWith("rooty_")) supported = true;
             // a trunk set on a flower bed (pink petals, wildflowers) that the biome's flower feature laid before the tree: the
             // generator's own feature order, ground one block under the petals, nothing the painter cut
             else if (tree && !wood(below) && below.getBlock() instanceof net.minecraft.world.level.block.FlowerBedBlock && PaintRules.solid(get(x, y - 2, z))) {
@@ -251,7 +253,7 @@ final class TreeCheck {
                 if (wy < lo || wy > hi || !natural(get(wx, wy, wz))) continue;
                 // vanilla's own loose leaves: generated already decaying (distance 7), or cut off by a huge mushroom
                 // that grew through the canopy
-                if (get(wx, wy, wz).getValue(LeavesBlock.DISTANCE) == 7 || cutByShroom(d, k, w, h, x0, y0, z0)) {
+                if (get(wx, wy, wz).getValue(LeavesBlock.DISTANCE) == 7 && io.github.profetgit.countryroads.paint.TreeClear.vanilla(get(wx, wy, wz)) || cutByShroom(d, k, w, h, x0, y0, z0)) {
                     vanillaLeaves++;
                     io.github.profetgit.countryroads.CountryRoads.LOG.info("CR-ITEM looseLeaves " + wx + "," + wy + "," + wz + " d" + get(wx, wy, wz).getValue(LeavesBlock.DISTANCE));
                     continue;

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0-beta.26 — 2026-12-23
+
+- Dynamic Trees: a road built into land that already exists no longer leaves bits of tree tops and invisible trunk pieces hanging, and no longer strips leaves off the trees beside it.
+- Minecraft 26.3 gets new files again (Fabric, Quilt, NeoForge and Forge), with everything since beta.19: better-looking roads, six kinds of road and the new settings. The big speed-up of beta.24 is not in the 26.3 files.
+
 ## 1.0.0-beta.25 — 2026-12-22
 
 - Runs on Minecraft 26.4.1 (Fabric, NeoForge and Forge): the 26.4 files are for both.
