@@ -66,6 +66,13 @@ public final class Palette {
             }
             return blocks[0];
         }
+
+        /** Moss is part of this palette (jungle only: elsewhere it stood out as bright green squares). */
+        boolean mossy() {
+            for (BlockState s : centre) if (s.is(Blocks.MOSS_BLOCK)) return true;
+            for (BlockState s : edge) if (s.is(Blocks.MOSS_BLOCK)) return true;
+            return false;
+        }
     }
 
     private static BlockState b(net.minecraft.world.level.block.Block block) {
@@ -74,11 +81,11 @@ public final class Palette {
 
     static final Surface TEMPERATE = new Surface("temperate",
         new BlockState[]{b(Blocks.DIRT_PATH), b(Blocks.COARSE_DIRT), b(Blocks.ROOTED_DIRT), b(Blocks.PACKED_MUD)}, new int[]{90, 60, 110},
-        new BlockState[]{b(Blocks.DIRT_PATH), b(Blocks.COARSE_DIRT), b(Blocks.MOSS_BLOCK), b(Blocks.PACKED_MUD)}, new int[]{240, 160, 80},
+        new BlockState[]{b(Blocks.DIRT_PATH), b(Blocks.COARSE_DIRT), b(Blocks.ROOTED_DIRT), b(Blocks.PACKED_MUD)}, new int[]{240, 160, 80},
         b(Blocks.MUD_BRICK_SLAB), 120);
     static final Surface TAIGA = new Surface("taiga",
         new BlockState[]{b(Blocks.DIRT_PATH), b(Blocks.COARSE_DIRT), b(Blocks.ROOTED_DIRT), b(Blocks.PODZOL), b(Blocks.PACKED_MUD)}, new int[]{110, 50, 20, 90},
-        new BlockState[]{b(Blocks.DIRT_PATH), b(Blocks.PODZOL), b(Blocks.COARSE_DIRT), b(Blocks.MOSS_BLOCK)}, new int[]{240, 180, 140},
+        new BlockState[]{b(Blocks.DIRT_PATH), b(Blocks.PODZOL), b(Blocks.COARSE_DIRT), b(Blocks.ROOTED_DIRT)}, new int[]{240, 180, 140},
         b(Blocks.MUD_BRICK_SLAB), 140);
     static final Surface SNOWY = new Surface("snowy",
         new BlockState[]{b(Blocks.DIRT_PATH), b(Blocks.GRAVEL), b(Blocks.COARSE_DIRT)}, new int[]{140, 60},
@@ -186,6 +193,25 @@ public final class Palette {
         return TEMPERATE;
     }
 
+    /** A grass, moss or podzol pick on ground with no living soil (sand, gravel, rock) is that ground instead. */
+    static BlockState onSoil(BlockState pick, BlockState natural) {
+        if (!(pick.is(Blocks.GRASS_BLOCK) || pick.is(Blocks.MOSS_BLOCK) || pick.is(Blocks.PODZOL)) || livingSoil(natural)) return pick;
+        return stripGround(natural);
+    }
+
+    /** The unworn ground left in a road: the column's own, but earth on rock (lone stone squares in a dirt road read as debris). */
+    private static BlockState stripGround(BlockState natural) {
+        BlockState top = PaintRules.surfaceOf(natural);
+        return RoadPainter.rock(top) ? Blocks.COARSE_DIRT.defaultBlockState() : top;
+    }
+
+    private static boolean livingSoil(BlockState s) {
+        //? if >=1.21.11
+        if (s.is(Blocks.PALE_MOSS_BLOCK)) return true;
+        return s.is(net.minecraft.tags.BlockTags.DIRT) || s.is(Blocks.GRASS_BLOCK) || s.is(Blocks.PODZOL) || s.is(Blocks.MYCELIUM) || s.is(Blocks.MOSS_BLOCK)
+            || s.is(Blocks.MUD) || s.is(Blocks.MUDDY_MANGROVE_ROOTS) || s.is(Blocks.CLAY) || s.is(Blocks.DIRT_PATH) || s.is(Blocks.FARMLAND);
+    }
+
     /** in = how far inside the road edge the column is (0 at the edge). */
     static BlockState surface(Surface pal, float in, long h, BlockState natural, boolean onGround) {
         int r = (int) ((h >>> 8) & 1023);
@@ -221,7 +247,7 @@ public final class Palette {
         float u = hwHere > 0.05f ? Math.min(1f, dist / hwHere) : 0f;
         if (u < 0.3f) {
             if (onGround && natural.is(Blocks.GRASS_BLOCK) && r < 820) return natural;
-            if (r < 820) return Blocks.GRASS_BLOCK.defaultBlockState();
+            if (r < 820 || r < 940 && !pal.mossy()) return stripGround(natural);
             if (r < 940) return Blocks.MOSS_BLOCK.defaultBlockState();
             return Blocks.COARSE_DIRT.defaultBlockState();
         }

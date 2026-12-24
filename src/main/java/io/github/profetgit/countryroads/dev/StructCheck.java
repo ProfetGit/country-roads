@@ -3,16 +3,23 @@ package io.github.profetgit.countryroads.dev;
 import io.github.profetgit.countryroads.CountryRoads;
 import io.github.profetgit.countryroads.plan.ChunkMask;
 import io.github.profetgit.countryroads.plan.RoadNetwork;
+import io.github.profetgit.countryroads.world.NbtCompat;
 import io.github.profetgit.countryroads.world.RoadColumns;
+import io.github.profetgit.countryroads.world.StructureOracle;
 import io.github.profetgit.countryroads.world.VillageOracle;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -22,6 +29,7 @@ import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 
 /**
  * Painted road columns inside structure piece boxes at the road's height (road y within the box, -1..+2): a road cut
@@ -54,6 +62,7 @@ final class StructCheck {
         it.unimi.dsi.fastutil.longs.LongOpenHashSet unmasked = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
         List<Object[]> starts = new ArrayList<>();
         var registry = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
+        Gaps gaps = new Gaps(n, x0, z0, side);
         DevCommands.queue(() -> {
             long until = System.nanoTime() + 45_000_000L;
             while (next[0] < total && System.nanoTime() < until) {
@@ -62,6 +71,7 @@ final class StructCheck {
                 ChunkAccess chunk = level.getChunkSource().getChunk(cx, cz, ChunkStatus.FULL, true);
                 for (Map.Entry<Structure, StructureStart> e : chunk.getAllStarts().entrySet())
                     if (e.getValue().isValid()) starts.add(new Object[]{String.valueOf(registry.getKey(e.getKey())), e.getValue()});
+                gaps.chunk(cx, cz);
                 RoadColumns cols = RoadColumns.get(chunk);
                 if (cols == null || !cols.any()) continue;
                 ChunkMask m = n.mask(cx, cz);
@@ -106,10 +116,14 @@ final class StructCheck {
                         int a = el.indexOf("Left["), bb = el.indexOf(']', a + 1);
                         name = a >= 0 && bb > a ? el.substring(a + 5, bb) : el;
                     }
-                    for (int x = b.minX(); x <= b.maxX(); x++)
-                        for (int z = b.minZ(); z <= b.maxZ(); z++) {
+                    // a Better Mineshafts entrance: what it really placed, not its 49 block box up to the sky; a road
+                    // on the ground above the roof is no cut there
+                    boolean entrance = p.getClass().getSimpleName().equals("VerticalEntrance");
+                    for (BoundingBox solid : entrance ? placed(level, p, src) : List.of(b))
+                    for (int x = solid.minX(); x <= solid.maxX(); x++)
+                        for (int z = solid.minZ(); z <= solid.maxZ(); z++) {
                             int y = roadY.get(BlockPos.asLong(x, 0, z));
-                            if (y == Integer.MIN_VALUE || y < b.minY() - 1 || y > b.maxY() + 2) continue;
+                            if (y == Integer.MIN_VALUE || y < solid.minY() - 1 || y > solid.maxY() + (entrance ? 0 : 2)) continue;
                             if (street) streetCols++;
                             else if (unmasked.contains(BlockPos.asLong(x, 0, z))) repaintCols++;
                             else if (pred != null && pred.onDoorWalk(x, z)) doorCols++;
@@ -146,9 +160,92 @@ final class StructCheck {
                 report(src, "CR-STRUCT-TYPE " + e.getKey() + " starts=" + v[0] + " cut=" + v[1] + " cols=" + v[2] + " reach=" + v[6] + (v[3] > 0 ? " streetCols=" + v[3] : "")
                     + (v[4] > 0 ? " repaintCols=" + v[4] : "") + (v[5] > 0 ? " doorCols=" + v[5] : ""));
             }
+            gaps.report(src);
             report(src, "CR-STRUCT " + (hitCols == 0 ? "PASS" : "FAIL") + " chunks=" + total + " roadCols=" + roadY.size() + " starts=" + starts.size() + " cutCols=" + hitCols);
             return true;
         });
         return 1;
+    }
+
+    /** The shaft and surface tunnel a Better Mineshafts entrance piece built, from what it saved; empty when it built none. */
+    private static List<BoundingBox> placed(ServerLevel level, StructurePiece piece, CommandSourceStack src) {
+        CompoundTag tag = piece.createTag(StructurePieceSerializationContext.fromLevel(level));
+        BoundingBox b = piece.getBoundingBox();
+        int x = (b.minX() + b.maxX()) / 2, z = (b.minZ() + b.maxZ()) / 2;
+        if (NbtCompat.intOr(tag, "hasTunnel", 0) == 0) {
+            report(src, "CR-STRUCT-SHAFT at " + x + " " + z + " none");
+            return List.of();
+        }
+        int floor = b.minY() + NbtCompat.intOr(tag, "floorAltitude", 0), end = NbtCompat.intOr(tag, "tunnelLen", 0) + 2;
+        Direction d = Direction.from2DDataValue(NbtCompat.intOr(tag, "tunnelDir", 0));
+        int wx = 2 * Math.abs(d.getStepZ()), wz = 2 * Math.abs(d.getStepX());
+        report(src, "CR-STRUCT-SHAFT at " + x + " " + z + " tunnel=" + d.getName() + " mouth=" + (x + d.getStepX() * end) + " " + floor + " " + (z + d.getStepZ() * end));
+        return List.of(new BoundingBox(x - 2, b.minY(), z - 2, x + 2, floor + 4, z + 2),
+            BoundingBox.fromCorners(new BlockPos(x - wx, floor, z - wz), new BlockPos(x + d.getStepX() * end + wx, floor + 4, z + d.getStepZ() * end + wz)));
+    }
+
+    /** Planned road columns that predicted structure boxes take out of the masks, by structure and start. */
+    private static final class Gaps {
+        private final RoadNetwork n;
+        private final List<StructureOracle.Site> sites;
+        private final Map<StructureOracle.Site, List<int[]>> lost = new IdentityHashMap<>();
+        private int total;
+
+        Gaps(RoadNetwork n, int x0, int z0, int side) {
+            this.n = n;
+            this.sites = n.structures == null ? List.of() : n.structures.find(x0 - 9, z0 - 9, x0 + side + 8, z0 + side + 8, false);
+        }
+
+        void chunk(int cx, int cz) {
+            int r = RoadNetwork.STRUCT_REACH, x0 = (cx << 4) - r, z0 = (cz << 4) - r, x1 = (cx << 4) + 15 + r, z1 = (cz << 4) + 15 + r;
+            Map<StructureOracle.Site, List<BoundingBox>> near = new IdentityHashMap<>();
+            for (StructureOracle.Site s : sites)
+                for (BoundingBox b : s.boxes())
+                    if (b.maxX() >= x0 && b.minX() <= x1 && b.maxZ() >= z0 && b.minZ() <= z1) near.computeIfAbsent(s, k -> new ArrayList<>()).add(b);
+            if (near.isEmpty()) return;
+            ChunkMask open = n.maskWith(cx, cz, List::of);
+            if (!open.any()) return;
+            boolean[] gone = new boolean[256];
+            near.forEach((site, boxes) -> {
+                ChunkMask m = n.maskWith(cx, cz, () -> boxes);
+                for (int c = 0; c < 256; c++) {
+                    if (open.in[c] < 0 || m.in[c] >= 0) continue;
+                    lost.computeIfAbsent(site, k -> new ArrayList<>()).add(new int[]{(cx << 4) + (c & 15), (int) Math.floor(open.surface(c)), (cz << 4) + (c >> 4)});
+                    gone[c] = true;
+                }
+            });
+            for (boolean g : gone) if (g) total++;
+        }
+
+        void report(CommandSourceStack src) {
+            Map<String, List<List<int[]>>> per = new TreeMap<>();
+            lost.forEach((site, cols) -> per.computeIfAbsent(site.id(), k -> new ArrayList<>()).add(cols));
+            List<int[]> longest = null;
+            int starts = 0;
+            for (Map.Entry<String, List<List<int[]>>> e : per.entrySet()) {
+                List<List<int[]>> gaps = e.getValue();
+                gaps.sort(Comparator.<List<int[]>>comparingInt(List::size).reversed().thenComparingInt(g -> g.getFirst()[0]).thenComparingInt(g -> g.getFirst()[2]));
+                int cols = 0;
+                for (List<int[]> g : gaps) cols += g.size();
+                starts += gaps.size();
+                if (longest == null || gaps.getFirst().size() > longest.size()) longest = gaps.getFirst();
+                for (List<int[]> g : gaps.subList(0, Math.min(12, gaps.size())))
+                    StructCheck.report(src, "CR-STRUCT-GAPAT " + e.getKey() + " cols=" + g.size() + " at " + middle(g));
+                StructCheck.report(src, "CR-STRUCT-GAP " + e.getKey() + " starts=" + gaps.size() + " cols=" + cols + " at " + middle(gaps.getFirst()));
+            }
+            StructCheck.report(src, "CR-STRUCT-GAP total starts=" + starts + " cols=" + total + (longest == null ? "" : " at " + middle(longest)));
+        }
+
+        /** The lost column nearest the middle of a gap. */
+        private static String middle(List<int[]> cols) {
+            double x = 0, z = 0;
+            for (int[] c : cols) {
+                x += c[0];
+                z += c[2];
+            }
+            double mx = x / cols.size(), mz = z / cols.size();
+            int[] best = Collections.min(cols, Comparator.comparingDouble(c -> Math.hypot(c[0] - mx, c[2] - mz)));
+            return best[0] + " " + best[1] + " " + best[2];
+        }
     }
 }

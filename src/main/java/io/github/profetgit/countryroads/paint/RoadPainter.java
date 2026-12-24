@@ -686,7 +686,7 @@ public final class RoadPainter {
             case EdgePlan.BOARDWALK -> walkway(x, z, top, -in, m, i);
             case EdgePlan.BRIDGE -> bridge(x, z, top, half, -in, m, i, ground);
             case EdgePlan.TUNNEL -> {
-                set(x, top, z, Palette.surface(pal(x, top, z), in, h, Blocks.STONE.defaultBlockState(), false));
+                set(x, top, z, Palette.onSoil(Palette.surface(pal(x, top, z), in, h, Blocks.STONE.defaultBlockState(), false), Blocks.STONE.defaultBlockState()));
                 fillBelow(x, z, ground, top);
                 boolean frame = Math.floorMod(s, 6) == 0;
                 clear(x, top + 1, frame ? top + 3 : top + 4, z);
@@ -754,7 +754,7 @@ public final class RoadPainter {
                             else fillBelow(x, z, ground, t);
                             if (!PaintRules.solid(get(x, t - 1, z))) set(x, t - 1, z, Blocks.DIRT.defaultBlockState());
                             Palette.Surface wp = pal(x, t, z);
-                            set(x, t, z, Palette.surface(wp, in, h, natural, ground == t));
+                            set(x, t, z, Palette.onSoil(Palette.surface(wp, in, h, natural, ground == t), natural));
                             clear(x, t + 1, t + 3, z);
                             if (feet - 1 - t >= 0.5) set(x, t + 1, z, wp.step().setValue(SlabBlock.TYPE, SlabType.BOTTOM));
                             return;
@@ -778,7 +778,7 @@ public final class RoadPainter {
                 float hwHere = m.hw[i], dist = hwHere - in;
                 // overhangs over caves: the surface gets a solid block under it (gravel and sand would fall)
                 if (!PaintRules.solid(get(x, top - 1, z))) set(x, top - 1, z, Blocks.DIRT.defaultBlockState());
-                set(x, top, z, Palette.surface(style, pal, in, dist, hwHere, h, natural, ground == top));
+                set(x, top, z, Palette.onSoil(Palette.surface(style, pal, in, dist, hwHere, h, natural, ground == top), natural));
                 int from = top + 1;
                 if (half) {
                     BlockState stepBlock = style.step != null ? style.step.defaultBlockState() : pal.step();
@@ -1239,7 +1239,7 @@ public final class RoadPainter {
         else fillBelow(x, z, g, t);
         if (!PaintRules.solid(get(x, t - 1, z))) set(x, t - 1, z, Blocks.DIRT.defaultBlockState());
         Palette.Surface lp = pal(x, t, z);
-        set(x, t, z, Palette.surface(lp, 1f, hash(x, z), natural, g == t));
+        set(x, t, z, Palette.onSoil(Palette.surface(lp, 1f, hash(x, z), natural, g == t), natural));
         clear(x, t + 1, t + 3, z);
         if (ye - t >= 0.5) set(x, t + 1, z, lp.step().setValue(SlabBlock.TYPE, SlabType.BOTTOM));
     }
@@ -2136,7 +2136,7 @@ public final class RoadPainter {
         Palette.Surface pal = pal(x, top, z);
         BlockState edge = pal.pick(pal.edge(), pal.edgeW(), (int) ((h >>> 43) & 1023));
         clear(x, top + 1, top + 2, z);
-        set(x, top, z, edge);
+        set(x, top, z, Palette.onSoil(edge, here));
     }
 
     /** A new bank top never hangs over a cave or a cliff lip: dirt down to the next solid block (a few at most). */

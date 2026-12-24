@@ -1,9 +1,11 @@
 package io.github.profetgit.countryroads.world;
 
+import io.github.profetgit.countryroads.compat.BetterMineshafts;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
@@ -27,8 +29,11 @@ import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStruct
  * the stub. A pure function of seed and position, so every chunk and every plan sees the same boxes.
  */
 public final class StructureOracle {
-    /** A predicted structure: its piece boxes, and whether the router steers around it (surface step) or only the painter keeps off it. */
-    public record Site(String id, List<BoundingBox> boxes, boolean route) {}
+    /**
+     * A predicted structure: its piece boxes (the painter keeps off them), and those the router steers around (all of a
+     * surface step structure's; from revision 8 the entrance of a Better Mineshafts one; else none).
+     */
+    public record Site(String id, List<BoundingBox> boxes, List<BoundingBox> avoid) {}
 
     private final ServerLevel level;
     private final ChunkGenerator generator;
@@ -73,17 +78,34 @@ public final class StructureOracle {
         return sets.stream().map(s -> s.unwrapKey().map(k -> k.identifier().toString()).orElse("?")).toList();
     }
 
-    /** Structures whose start chunk lies in [minCx..maxCx] x [minCz..maxCz]; routeOnly: only sets with a surface structure. */
+    /** From revision 8 the router also steers around these entrances, though the structure is underground. */
+    private boolean entrance(Holder<Structure> s) {
+        return revision >= 8 && s.unwrapKey().map(k -> k.identifier().getNamespace().equals(BetterMineshafts.NAMESPACE)).orElse(false);
+    }
+
     public List<Site> find(int minCx, int minCz, int maxCx, int maxCz, boolean routeOnly) {
+        return find(minCx, minCz, maxCx, maxCz, routeOnly, c -> true);
+    }
+
+    /**
+     * Structures whose start chunk lies in [minCx..maxCx] x [minCz..maxCz]; routeOnly: only sets the router steers
+     * around, and of those that are so for their entrance alone (a mineshaft may start in any chunk) only starts near.
+     */
+    public List<Site> find(int minCx, int minCz, int maxCx, int maxCz, boolean routeOnly, Predicate<ChunkPos> near) {
         List<int[]> candidates = new ArrayList<>();
         for (int i = 0; i < sets.size(); i++) {
-            if (routeOnly && sets.get(i).value().structures().stream().noneMatch(e -> surface(e.structure()))) continue;
+            boolean nearOnly = false;
+            if (routeOnly && sets.get(i).value().structures().stream().noneMatch(e -> surface(e.structure()))) {
+                if (sets.get(i).value().structures().stream().noneMatch(e -> entrance(e.structure()))) continue;
+                nearOnly = true;
+            }
             RandomSpreadStructurePlacement spread = (RandomSpreadStructurePlacement) sets.get(i).value().placement();
             int sp = spread.spacing();
             for (int gx = Math.floorDiv(minCx, sp); gx <= Math.floorDiv(maxCx, sp); gx++)
                 for (int gz = Math.floorDiv(minCz, sp); gz <= Math.floorDiv(maxCz, sp); gz++) {
                     ChunkPos c = spread.getPotentialStructureChunk(state.getLevelSeed(), gx * sp, gz * sp);
                     if (c.x() < minCx || c.x() > maxCx || c.z() < minCz || c.z() > maxCz) continue;
+                    if (nearOnly && (!near.test(c) || !spread.isStructureChunk(state, c.x(), c.z()))) continue;
                     candidates.add(new int[]{i, c.x(), c.z()});
                 }
         }
@@ -161,8 +183,12 @@ public final class StructureOracle {
             return b;
         }), null);
         if (boxes == null) return BrokenStructures.is(entry.structure()) ? List.of() : null;
+        List<BoundingBox> entrances = new ArrayList<>();
+        if (!boxes.isEmpty() && entry.structure().unwrapKey().map(k -> k.identifier().getNamespace().equals(BetterMineshafts.NAMESPACE)).orElse(false))
+            boxes = BetterMineshafts.boxes(boxes, level, generator, randomState, entrances);
         if (boxes.isEmpty()) return List.of();
         String id = entry.structure().unwrapKey().map(k -> k.identifier().toString()).orElse("?");
-        return List.of(new Site(id, List.copyOf(boxes), surface(entry.structure())));
+        List<BoundingBox> avoid = surface(entry.structure()) ? List.copyOf(boxes) : entrance(entry.structure()) ? List.copyOf(entrances) : List.of();
+        return List.of(new Site(id, List.copyOf(boxes), avoid));
     }
 }

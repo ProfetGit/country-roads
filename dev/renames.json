@@ -515,7 +515,7 @@
   "from": "getBaseHeight",
   "to": "getFirstFreeHeight",
   "when": ">=26.4",
-  "files": "^VillageOracle\\.java$"
+  "files": "^(VillageOracle|BetterMineshafts)\\.java$"
  },
  {
   "regex": "net\\.minecraft\\.client\\.renderer\\.RenderPipelines\\.GUI_TEXTURED",

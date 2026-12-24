@@ -61,7 +61,7 @@ public final class Planner {
         this.camps = camps;
     }
 
-    /** Coarse router cells within the route's ellipse that a predicted surface structure (plus AVOID_MARGIN) reaches into. */
+    /** Coarse router cells within the route's ellipse that a predicted structure the router avoids (plus AVOID_MARGIN) reaches into. */
     private it.unimi.dsi.fastutil.longs.LongOpenHashSet avoidCells(int[] ja, int[] jb, double ellipse, List<BoundingBox> own) {
         var out = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
         if (structures == null) return out;
@@ -69,9 +69,14 @@ public final class Planner {
         double half = (Math.hypot(jb[0] - ja[0], jb[1] - ja[1]) * ellipse + 4 * Router.CELL) / 2 + Router.CELL;
         int c0x = (int) Math.floor((mx - half) / 16), c0z = (int) Math.floor((mz - half) / 16), c1x = (int) Math.floor((mx + half) / 16), c1z = (int) Math.floor((mz + half) / 16);
         int reach = revision >= 5 ? 9 : 2;
-        for (var s : structures.find(c0x - reach, c0z - reach, c1x + reach, c1z + reach, true)) {
-            if (!s.route() || s.boxes().stream().anyMatch(own::contains)) continue;
-            for (BoundingBox b : s.boxes())
+        // the ellipse and the few chunks an entrance reaches from its start
+        double span = Math.hypot(jb[0] - ja[0], jb[1] - ja[1]) * ellipse + 4 * Router.CELL + 128;
+        for (var s : structures.find(c0x - reach, c0z - reach, c1x + reach, c1z + reach, true, c -> {
+            double x = c.getMinBlockX() + 8, z = c.getMinBlockZ() + 8;
+            return Math.hypot(x - ja[0], z - ja[1]) + Math.hypot(x - jb[0], z - jb[1]) <= span;
+        })) {
+            if (s.boxes().stream().anyMatch(own::contains)) continue;
+            for (BoundingBox b : s.avoid())
                 for (int i = Math.floorDiv(b.minX() - AVOID_MARGIN, Router.CELL); i <= Math.floorDiv(b.maxX() + AVOID_MARGIN, Router.CELL); i++)
                     for (int j = Math.floorDiv(b.minZ() - AVOID_MARGIN, Router.CELL); j <= Math.floorDiv(b.maxZ() + AVOID_MARGIN, Router.CELL); j++)
                         out.add(Router.cellKey(i, j));

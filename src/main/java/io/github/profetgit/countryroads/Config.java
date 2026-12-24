@@ -15,7 +15,7 @@ import net.minecraft.world.level.storage.LevelResource;
  */
 public final class Config {
     /** The road generation revision new worlds get (see {@link Gen#revision}). */
-    public static final int REVISION = 7;
+    public static final int REVISION = 8;
 
     public static final int REACH_MIN = 400, REACH_MAX = 2000;
 
@@ -43,7 +43,7 @@ public final class Config {
          * joining another meets its height where the two already overlap, and a sharp bend at a bridge end is evened
          * (1.5-block steps). 3: structures on the underground structure step in #minecraft:village (trial chambers, dungeon mods) are not villages, surface
          * jigsaw structures named village or town are, and the countryroads:villages and not_villages tags apply. 4: structures in #countryroads:destinations get a branch road
-         * from their nearest village, and signposts take MCA Reborn's village names. 5: roads see structures whose pieces lie up to 9 chunks (not 6) from their start chunk, and the router looks 9 (not 2) chunks beyond its search area. 6: roads go round, wind and meet villages at their streets. 7: a start another mod cancels does not count as a village (a dry run of the real start code), a world made with "generate structures" off gets no roads, and a world that already had chunks when the mod arrived drops villages its saved chunks do not hold. An existing world keeps its revision: newer routing there would not meet the roads already
+         * from their nearest village, and signposts take MCA Reborn's village names. 5: roads see structures whose pieces lie up to 9 chunks (not 6) from their start chunk, and the router looks 9 (not 2) chunks beyond its search area. 6: roads go round, wind and meet villages at their streets. 7: a start another mod cancels does not count as a village (a dry run of the real start code), a world made with "generate structures" off gets no roads, and a world that already had chunks when the mod arrived drops villages its saved chunks do not hold. 8: roads go round the shaft and surface tunnel of a YUNG's Better Mineshafts entrance. An existing world keeps its revision: newer routing there would not meet the roads already
          * generated.
          */
         public int revision = REVISION;

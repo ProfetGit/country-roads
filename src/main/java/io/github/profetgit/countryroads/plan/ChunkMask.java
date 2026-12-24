@@ -269,6 +269,20 @@ public final class ChunkMask {
                         m.in[c] = Float.NEGATIVE_INFINITY;
                         m.nofield[c] = true;
                     }
+            // a bridge or boardwalk goes across as a whole: where a box takes the road's middle, its rails and edges
+            // beside the box go too (they stood on alone over the gap)
+            for (net.minecraft.world.level.levelgen.structure.BoundingBox b : structures)
+                for (int c = 0; c < 256; c++) {
+                    if (m.in[c] == Float.NEGATIVE_INFINITY || m.kind[c] != EdgePlan.BRIDGE && m.kind[c] != EdgePlan.BOARDWALK) continue;
+                    EdgePlan p = m.plan[c];
+                    int i = Math.min((int) m.s[c], p.length() - 2);
+                    double t = m.s[c] - i, top = m.surface(c);
+                    int x = (int) Math.floor(p.x[i] + t * (p.x[i + 1] - p.x[i])), z = (int) Math.floor(p.z[i] + t * (p.z[i + 1] - p.z[i]));
+                    if (x < b.minX() - STRUCT_MARGIN || x > b.maxX() + STRUCT_MARGIN || z < b.minZ() - STRUCT_MARGIN || z > b.maxZ() + STRUCT_MARGIN
+                        || top < b.minY() - 4 || top > b.maxY() + 3) continue;
+                    m.in[c] = Float.NEGATIVE_INFINITY;
+                    m.nofield[c] = true;
+                }
             if (!structures.isEmpty()) m.decor.removeIf(d -> blockedByStructure(d, structures));
             for (VillageOracle.Footprint f : villages)
                 for (int lx = 0; lx < 16; lx++)

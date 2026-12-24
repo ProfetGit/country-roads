@@ -1,7 +1,11 @@
 package io.github.profetgit.countryroads.paint;
 
+import io.github.profetgit.countryroads.retro.Retrofit;
+import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.InfestedBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 /** Block classification shared by the painter and the checks. */
@@ -56,15 +60,48 @@ public final class PaintRules {
             && !s.is(Blocks.MUSHROOM_STEM) && !s.is(Blocks.BROWN_MUSHROOM_BLOCK) && !s.is(Blocks.RED_MUSHROOM_BLOCK);
     }
 
+    /** Dev: -Dcountryroads.countTops=true counts the natural blocks surfaceOf turned into grass, for check's CR-GRASSED line. */
+    private static final boolean COUNT_TOPS = Boolean.getBoolean("countryroads.countTops");
+    private static final java.util.Map<String, java.util.concurrent.atomic.LongAdder> GRASSED = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static String grassed() {
+        if (!COUNT_TOPS) return null;
+        StringBuilder out = new StringBuilder();
+        long total = 0;
+        for (var e : GRASSED.entrySet().stream().sorted((a, b) -> Long.compare(b.getValue().sum(), a.getValue().sum())).toList()) {
+            total += e.getValue().sum();
+            out.append(' ').append(e.getKey()).append('=').append(e.getValue().sum());
+        }
+        return "CR-GRASSED total=" + total + out;
+    }
+
     /** The block a bank or embankment gets on top: the column's natural surface, grass for exposed dirt. */
     static BlockState surfaceOf(BlockState natural) {
-        if (natural.is(Blocks.DIRT) || natural.is(Blocks.DIRT_PATH) || natural.is(Blocks.COARSE_DIRT) || natural.is(Blocks.ROOTED_DIRT))
-            return Blocks.GRASS_BLOCK.defaultBlockState();
+        BlockState top = topOf(natural);
+        if (COUNT_TOPS && top.is(Blocks.GRASS_BLOCK) && !natural.is(Blocks.GRASS_BLOCK))
+            GRASSED.computeIfAbsent(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(natural.getBlock()).toString(),
+                k -> new java.util.concurrent.atomic.LongAdder()).increment();
+        return top;
+    }
+
+    private static BlockState topOf(BlockState natural) {
+        BlockState grass = Blocks.GRASS_BLOCK.defaultBlockState();
+        if (natural.is(Blocks.DIRT) || natural.is(Blocks.DIRT_PATH) || natural.is(Blocks.ROOTED_DIRT) || natural.is(Blocks.FARMLAND))
+            return grass;
         if (natural.is(Blocks.STONE) || natural.is(Blocks.DEEPSLATE) || natural.is(Blocks.GRAVEL) || natural.is(Blocks.SAND)
             || natural.is(Blocks.RED_SAND) || natural.is(Blocks.SNOW_BLOCK) || natural.is(Blocks.GRASS_BLOCK) || natural.is(Blocks.PODZOL)
             || natural.is(Blocks.MYCELIUM) || natural.is(Blocks.MUD) || natural.is(Blocks.TERRACOTTA) || natural.is(Blocks.MOSS_BLOCK))
             return natural;
-        return Blocks.GRASS_BLOCK.defaultBlockState();
+        // any other whole block of natural ground stays itself, so banded, rocky and modded ground need no list
+        if (!terrain(natural) || !natural.canOcclude() || !natural.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
+            || natural.hasBlockEntity() || natural.is(Blocks.CLAY) || natural.is(Blocks.PUMPKIN) || natural.is(Blocks.MELON) || natural.is(Blocks.MAGMA_BLOCK)
+            || Retrofit.isCrafted(natural))
+            return grass;
+        // never copy an ore or a silverfish block up onto a bank: the stone it sits in instead
+        String id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(natural.getBlock()).getPath();
+        if (natural.getBlock() instanceof InfestedBlock || id.endsWith("_ore") || id.startsWith("raw_"))
+            return (id.contains("deepslate") ? Blocks.DEEPSLATE : Blocks.STONE).defaultBlockState();
+        return natural;
     }
 
     /** A seed for a block position (loot table seeds, placement noise). */

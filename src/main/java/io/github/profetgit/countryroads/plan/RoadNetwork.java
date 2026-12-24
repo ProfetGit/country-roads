@@ -153,11 +153,17 @@ public final class RoadNetwork {
         this.planner.variety = io.github.profetgit.countryroads.Config.world().roadVariety;
     }
 
-    /** Piece boxes of predicted structures that reach into this chunk (3 blocks around it). */
+    /**
+     * How far around a chunk structure boxes are collected: a bridge column goes with the road's middle beside it, which
+     * may lie a road's reach away, and a box cuts up to its margin past itself.
+     */
+    public static final int STRUCT_REACH = (int) EdgePlan.REACH + 3;
+
+    /** Piece boxes of predicted structures that reach into this chunk (STRUCT_REACH blocks around it). */
     public List<net.minecraft.world.level.levelgen.structure.BoundingBox> structureBoxes(int cx, int cz) {
         if (structures == null) return List.of();
         List<net.minecraft.world.level.levelgen.structure.BoundingBox> out = new ArrayList<>();
-        int x0 = (cx << 4) - 3, z0 = (cz << 4) - 3, x1 = (cx << 4) + 18, z1 = (cz << 4) + 18;
+        int x0 = (cx << 4) - STRUCT_REACH, z0 = (cz << 4) - STRUCT_REACH, x1 = (cx << 4) + 15 + STRUCT_REACH, z1 = (cz << 4) + 15 + STRUCT_REACH;
         int reach = planner.revision >= 5 ? 9 : 6;
         for (var s : structures.find(cx - reach, cz - reach, cx + reach, cz + reach, false))
             for (var b : s.boxes())
@@ -853,17 +859,7 @@ public final class RoadNetwork {
         long key = ChunkPos.pack(cx, cz);
         ChunkMask m = masks.get(key);
         if (m != null) return m;
-        List<EdgePlan> ready = new ArrayList<>();
-        List<EdgePlan> near = plansNear(cx, cz, 60);
-        List<Field> fields = fieldsOver(cx, cz, near);
-        for (EdgePlan p : near) if (p.touches(key) || hasDecorOrCamp(p, cx, cz) || hasFieldOver(p, cx, cz)) ready.add(p);
-        if (ready.isEmpty()) m = ChunkMask.EMPTY;
-        else {
-            List<VillageOracle.Footprint> villages = new ArrayList<>();
-            for (var v : oracle.find(cx - 12, cz - 12, cx + 12, cz + 12)) villages.add(oracle.footprint(v));
-            m = ChunkMask.build(cx, cz, ready, villages, near, fields, structureBoxes(cx, cz));
-            if (!m.any()) m = ChunkMask.EMPTY;
-        }
+        m = maskWith(cx, cz, () -> structureBoxes(cx, cz));
         if (masks.size() > 50_000) {
             masks.clear();
             roadMasks.clear();
@@ -880,6 +876,20 @@ public final class RoadNetwork {
             }
         }
         return m;
+    }
+
+    /** mask() with the given structure boxes, uncached (mask itself, and structcheck's gap count). */
+    public ChunkMask maskWith(int cx, int cz, java.util.function.Supplier<List<net.minecraft.world.level.levelgen.structure.BoundingBox>> boxes) {
+        long key = ChunkPos.pack(cx, cz);
+        List<EdgePlan> ready = new ArrayList<>();
+        List<EdgePlan> near = plansNear(cx, cz, 60);
+        List<Field> fields = fieldsOver(cx, cz, near);
+        for (EdgePlan p : near) if (p.touches(key) || hasDecorOrCamp(p, cx, cz) || hasFieldOver(p, cx, cz)) ready.add(p);
+        if (ready.isEmpty()) return ChunkMask.EMPTY;
+        List<VillageOracle.Footprint> villages = new ArrayList<>();
+        for (var v : oracle.find(cx - 12, cz - 12, cx + 12, cz + 12)) villages.add(oracle.footprint(v));
+        ChunkMask m = ChunkMask.build(cx, cz, ready, villages, near, fields, boxes.get());
+        return m.any() ? m : ChunkMask.EMPTY;
     }
 
     /**

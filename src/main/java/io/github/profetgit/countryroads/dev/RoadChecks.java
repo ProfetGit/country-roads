@@ -281,6 +281,8 @@ final class RoadChecks {
                 + " bridgeEnds=" + be[0] + " bridgeEndBlocked=" + be[1] + " bridgeEndGap=" + be[2] + " railsInRoad=" + railsInRoad[0] + " railWritesKept=" + io.github.profetgit.countryroads.paint.PaintRules.RAIL_SKIPS.get() + " railColumnsKept=" + io.github.profetgit.countryroads.paint.PaintRules.railColumns()
                 + " treesUndone=" + io.github.profetgit.countryroads.gen.GenContext.UNDONE.get() + " floatingTrees=" + trees.floatingTrees + " floatingMushrooms=" + trees.floatingMushrooms + " floatingLeaves=" + trees.floatingLeaves + " floatingBamboo=" + trees.floatingBamboo + " (vanilla loose leaves " + trees.vanillaLeaves + ") overhangs=" + trees.overhangs + " (structure lips " + trees.vanillaLips + ")"
                 + " examples=" + examples);
+            String grassed = io.github.profetgit.countryroads.paint.PaintRules.grassed();
+            if (grassed != null) report(src, grassed);
             report(src, "CR-HASH " + HexFormat.of().formatHex(sha.digest()).substring(0, 16) + " columns=" + cols[0]);
             return true;
         });

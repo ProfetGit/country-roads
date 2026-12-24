@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-beta.27 — 2026-12-24
+
+- Fixed: green patches of grass and moss in and beside roads where they do not fit (bright moss in savanna cart tracks, grass on sand, gravel and rock); the road and its edges now keep the ground around them.
+- Changed: roads in forests and taiga no longer have bright green moss along their edges; jungle roads keep theirs.
+- Fixed: with YUNG's Better Mineshafts, roads had wide gaps over mineshaft entrances, mostly where nothing showed on the surface; a road now stops only where the entrance or its tunnel is really in the way, and in new worlds it goes round a real entrance.
+
 ## 1.0.0-beta.26 — 2026-12-23
 
 - Dynamic Trees: a road built into land that already exists no longer leaves bits of tree tops and invisible trunk pieces hanging, and no longer strips leaves off the trees beside it.
