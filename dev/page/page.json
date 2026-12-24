@@ -1,0 +1,281 @@
+{
+ "name": "Country Roads",
+ "repo": "country-roads",
+ "promo_page": "country_roads",
+ "bisect": "Pp2BN",
+ "theme": {
+  "ink": "#2E1A10",
+  "panel": "#C9713D",
+  "panel_hi": "#E89A66",
+  "panel_lo": "#9E522A",
+  "headline": [
+   "#FFF3B0",
+   "#FFE680",
+   "#FFE680",
+   "#FFE680",
+   "#FFD04A",
+   "#FFD04A",
+   "#FFD04A",
+   "#F5A623",
+   "#F5A623",
+   "#F5A623"
+  ]
+ },
+ "tags": {
+  "rows": [
+   [
+    "FABRIC",
+    "QUILT",
+    "FORGE",
+    "NEOFORGE"
+   ],
+   [
+    "1.20.1",
+    "1.21.1",
+    "26.3",
+    "26.4",
+    "26.4.1"
+   ]
+  ],
+  "alt": "Fabric, Quilt, Forge and NeoForge. Minecraft 1.20.1, 1.21.1, 26.3, 26.4 and 26.4.1."
+ },
+ "clips": [
+  {
+   "id": "hero",
+   "take": "media/Showcase/out/crp_hero/crp_hero.mp4",
+   "start": 0.3,
+   "end": 5.7,
+   "crop": [
+    1840,
+    1036,
+    40,
+    30
+   ],
+   "title": "ROADS BETWEEN VILLAGES",
+   "sub": "THEY APPEAR AS YOUR WORLD GENERATES",
+   "alt": "Roads between villages: they appear as your world generates."
+  },
+  {
+   "id": "door",
+   "take": "media/Showcase/out/crp_stake/crp_stake.mp4",
+   "start": 0.3,
+   "end": 8.0,
+   "crop": [
+    1720,
+    969,
+    100,
+    111
+   ],
+   "title": "A PATH TO YOUR DOOR",
+   "sub": "CLICK YOUR DOOR TWICE WITH THE STAKE",
+   "alt": "A path to your door: right-click your door twice with the Surveyor's Stake and it builds a path to the nearest road."
+  },
+  {
+   "id": "ride",
+   "take": "media/Showcase/out/crp_bridge/crp_bridge.mp4",
+   "start": 1.6,
+   "end": 4.35,
+   "crop": [
+    1720,
+    969,
+    100,
+    60
+   ],
+   "title": "BRIDGES OVER WATER",
+   "sub": "HORSES RUN FASTER ON ROADS",
+   "alt": "Bridges over water. Riding is 30 percent faster on roads."
+  }
+ ],
+ "pics": [
+  {
+   "id": "kinds",
+   "shots": [
+    {
+     "shot": "media/Showcase/.work/scenecraft/cr-777/shots/p/02-p-c.png",
+     "crop": [
+      1512,
+      945,
+      60,
+      135
+     ],
+     "title": "COBBLED ROADS",
+     "sub": "ONE OF SIX KINDS"
+    },
+    {
+     "shot": "media/Showcase/.work/scenecraft/cr-12345/shots/shots-12345/10-orchard.png",
+     "crop": [
+      1512,
+      945,
+      300,
+      135
+     ],
+     "title": "COUNTRY LANES",
+     "sub": "LIT NEAR VILLAGES"
+    }
+   ],
+   "alt": "Six kinds of road: here an old cobbled road and a country lane with lanterns near a village."
+  },
+  {
+   "id": "tracks",
+   "shots": [
+    {
+     "shot": "media/Showcase/.work/scenecraft/cr-12345/shots/b/05-track.png",
+     "crop": [
+      1512,
+      945,
+      200,
+      135
+     ],
+     "title": "CART TRACKS",
+     "sub": "THROUGH THE WOODS"
+    },
+    {
+     "shot": "media/Showcase/.work/scenecraft/cr-12345/shots/shots-12345/17-milestone.png",
+     "crop": [
+      1512,
+      945,
+      200,
+      135
+     ],
+     "title": "MUD BRICK ROADS",
+     "sub": "WITH OLD MILESTONES"
+    }
+   ],
+   "alt": "Cart tracks through the woods and mud brick roads with old milestones."
+  },
+  {
+   "id": "signs",
+   "shots": [
+    {
+     "shot": "media/Showcase/.work/scenecraft/cr-12345/shots/b/02-brick2.png",
+     "crop": [
+      760,
+      475,
+      980,
+      330
+     ],
+     "title": "VILLAGES HAVE NAMES",
+     "sub": "A SIGN WELCOMES YOU"
+    },
+    {
+     "shot": "media/Showcase/.work/scenecraft/cr-12345/shots/c/04-lamplane2.png",
+     "crop": [
+      400,
+      250,
+      985,
+      270
+     ],
+     "title": "SIGNPOSTS",
+     "sub": "THE NEXT VILLAGE AND HOW FAR"
+    }
+   ],
+   "alt": "Villages have names and a sign that welcomes you. Signposts show the next village and how far it is."
+  },
+  {
+   "id": "wayside",
+   "shots": [
+    {
+     "shot": "media/Showcase/.work/scenecraft/cr-777/shots/s/07-field2.png",
+     "crop": [
+      1200,
+      750,
+      560,
+      120
+     ],
+     "title": "WHEAT FIELDS",
+     "sub": "BESIDE SOME ROADS"
+    },
+    {
+     "shot": "media/Showcase/.work/scenecraft/cr-12345/shots/c/02-shrine.png",
+     "crop": [
+      1200,
+      750,
+      660,
+      220
+     ],
+     "title": "ROADSIDE FINDS",
+     "sub": "SHRINES, CARTS, CAMPS, BENCHES"
+    }
+   ],
+   "alt": "Wheat fields beside some roads, and roadside finds: shrines, lost carts, camps and benches."
+  }
+ ],
+ "strips": {
+  "also": {
+   "cols": [
+    [
+     "WALK FASTER",
+     "ON EVERY ROAD"
+    ],
+    [
+     "NO MONSTERS",
+     "SPAWN ON ROADS"
+    ],
+    [
+     "ON YOUR MAPS",
+     "ROADS ARE DRAWN"
+    ]
+   ],
+   "alt": "Walk 20 percent faster on every road. No monsters spawn on roads. Roads are drawn on your maps."
+  },
+  "facts": {
+   "cols": [
+    [
+     "OLD WORLDS TOO",
+     "WHERE NOBODY HAS LIVED"
+    ],
+    [
+     "TERRAIN MODS",
+     "TERRALITH, TECTONIC"
+    ],
+    [
+     "MODDED VILLAGES",
+     "GET ROADS TOO"
+    ]
+   ],
+   "alt": "Old worlds get roads too, where nobody has lived yet. Works with terrain mods such as Terralith and Tectonic. Modded villages get roads too."
+  }
+ },
+ "settings": {
+  "shot": "settings-screen.png",
+  "crop": [
+   80,
+   64,
+   1392,
+   761
+  ],
+  "title": "MAKE IT YOURS",
+  "sub": "SPEED, MONSTERS, MAPS, BRIDGES AND MORE",
+  "alt": "The settings screen: road speed, no monsters on roads, roads on maps, bridges and more."
+ },
+ "install": [
+  "**Install:** put the jar in the **mods** folder, on the server and on every player's game. Fabric and Quilt also need [Fabric API](https://www.curseforge.com/minecraft/mc-mods/fabric-api). Quilt has no 26.4 loader yet.",
+  "**Surveyor's Stake:** paper over two sticks makes two.",
+  "[Full guide]({github}/docs/guide.md)"
+ ],
+ "license": "Free on any server. Modpacks: credit Profet and link here. No re-uploading or selling.",
+ "layout": [
+  "tags",
+  "clip:hero",
+  "title:Features",
+  "clip:door",
+  "pic:kinds",
+  "pic:tracks",
+  "clip:ride",
+  "pic:signs",
+  "pic:wayside",
+  "strip:also",
+  "title:Compatibility",
+  "strip:facts",
+  "title:Settings",
+  "settings",
+  "install",
+  "title:More from Profet",
+  "promo",
+  "title:Support",
+  "support",
+  "title:License",
+  "license",
+  "divider"
+ ]
+}
